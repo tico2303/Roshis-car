@@ -42,8 +42,10 @@ class ControlConfig:
     integral_limit: float = 0.3
 
     # Getting a stopped wheel moving
-    start_duty: float = 0.30
+    start_duty: float = 0.34
     start_ramp_per_s: float = 0.4
+    start_pulse_s: float = 0.10      # first push; each retry is longer
+    start_wait_s: float = 0.16       # then wait for the encoders to report
 
     # Safety
     feedback_timeout_s: float = 0.35  # encoders report about every 0.1 s
@@ -119,6 +121,7 @@ class WheelController:
     MOVING = 0.5     # rad/s in the commanded direction counts as started
     STOPPED = 0.2    # rad/s below this counts as not turning
     HOLD_STEP = 0.3  # extra starting power kept after each repeat stall
+    PULSE_GROWTH = 2.0  # each starting push is this much longer
     OPPOSED = 1.0    # rad/s against the command: coast instead of driving
 
     def __init__(self, cfg: ControlConfig) -> None:
@@ -130,6 +133,8 @@ class WheelController:
         self.duty = 0.0
         self._integral = 0.0
         self._start_s = 0.0
+        self._phase_s = 0.0
+        self._pulse_s = self.cfg.start_pulse_s
         self._starting = True
         self._hold = 0.0
         self._stalled_s = 0.0
@@ -175,10 +180,20 @@ class WheelController:
             self._begin_start()
 
         if self._starting:
-            wanted = min(c.max_duty,
-                         c.start_duty + c.start_ramp_per_s * self._start_s)
+            # Push briefly, then wait to see whether the wheel moved: a steady
+            # push would keep accelerating it until the next encoder report.
+            # Each push is longer than the last, and a wheel that has already
+            # stalled gets a steady one.
+            push = min(c.max_duty,
+                       c.start_duty + c.start_ramp_per_s * self._start_s)
+            if self._phase_s >= self._pulse_s + c.start_wait_s:
+                self._phase_s = 0.0
+                self._pulse_s *= self.PULSE_GROWTH
+            pushing = self._hold > 0.0 or self._phase_s < self._pulse_s
+            self._phase_s += dt
+            wanted = push if pushing else min(push, self._feedforward(speed))
             self._start_s += dt
-            if abs(self.duty) >= c.max_duty - 1e-6:
+            if push >= c.max_duty - 1e-6:
                 self._stalled_s += dt
                 if self._stalled_s > c.stall_timeout_s:
                     return "not turning at maximum power (stuck, or no encoder)"
@@ -196,10 +211,9 @@ class WheelController:
             wanted = clamp(
                 base + self._integral, -brake, c.max_duty)
 
-        previous = self.duty * direction
-        if self._starting:
-            previous = max(0.0, previous)
-        self.duty = direction * min(wanted, previous + c.duty_slew_per_s * dt)
+        if not self._starting:
+            wanted = min(wanted, self.duty * direction + c.duty_slew_per_s * dt)
+        self.duty = direction * wanted
         return None
 
     def _feedforward(self, speed: float) -> float:
@@ -208,12 +222,15 @@ class WheelController:
     def _begin_start(self) -> None:
         if not self._starting:
             self._starting = True
-            self._start_s = 0.0
+            self._start_s = self._phase_s = 0.0
+            self._pulse_s = self.cfg.start_pulse_s
             self._integral = 0.0
 
     def _rest(self) -> None:
         self.duty = self._integral = self._hold = 0.0
         self._start_s = self._stalled_s = self._opposed_s = 0.0
+        self._phase_s = 0.0
+        self._pulse_s = self.cfg.start_pulse_s
         self._starting = True
 
     def _ramp_target(self, goal: float, dt: float) -> None:

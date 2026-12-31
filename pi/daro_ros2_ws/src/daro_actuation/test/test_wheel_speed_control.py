@@ -48,6 +48,28 @@ class Motor:
         self.angle += self.speed * dt
 
 
+class StandMotor(Motor):
+    """
+    Fitted to the closed-loop stand test: little apparent friction while
+    powered (24% holds 6.9 rad/s), but a steady slow-down when unpowered.
+    """
+
+    def __init__(self, gain=30.0, tau=0.35, drag=0.5, breakaway=0.28, coast=10.0):
+        super().__init__(gain, tau, drag, breakaway)
+        self.coast = coast
+
+    def step(self, duty, dt):
+        moving = math.copysign(1.0, self.speed)
+        if self.speed == 0.0 or duty * moving >= 0.01:
+            super().step(duty, dt)
+            return
+        braking = (self.gain * duty * moving - abs(self.speed)) / self.tau
+        accel = min(-self.coast, braking if duty else 0.0)
+        self.speed = moving * max(0.0, abs(self.speed) + accel * dt)
+        self.angle += self.speed * dt
+
+
+GRABBY = {"tau": 0.3, "breakaway": 0.32, "coast": 20.0}
 UNLOADED = {}
 ON_FLOOR = {"gain": 32.0, "drag": 9.0, "breakaway": 0.40}
 VERY_STIFF = {"gain": 32.0, "drag": 14.0, "breakaway": 0.42}
@@ -65,6 +87,7 @@ class Rig:
         self.encoders_on = True
         self.t, self.next_msg = 0.0, 0.0
         self.random = Random(1)
+        self.report_delay, self.in_flight = 0.0, []
         self.duty, self.log = (0.0, 0.0), []
 
     def run(self, seconds, v=0.0, w=0.0):
@@ -72,10 +95,13 @@ class Rig:
         begin = len(self.log)
         for _ in range(round(seconds / 0.02)):
             if self.encoders_on and self.t >= self.next_msg:
-                for motor, est, sign in zip(self.motors, self.est, self.encoder_sign):
-                    ticks = math.floor(motor.angle / RAD_PER_TICK)
-                    est.update(sign * ticks * RAD_PER_TICK, self.t)
+                self.in_flight.append((self.t + self.report_delay, [
+                    sign * math.floor(motor.angle / RAD_PER_TICK) * RAD_PER_TICK
+                    for motor, sign in zip(self.motors, self.encoder_sign)]))
                 self.next_msg = self.t + 0.105 + self.random.uniform(-0.01, 0.01)
+            while self.in_flight and self.in_flight[0][0] <= self.t:
+                for est, position in zip(self.est, self.in_flight.pop(0)[1]):
+                    est.update(position, self.t)
             applied = self.duty          # one tick of transport delay
             self.duty = self.control.step(
                 v, w, self.est[0].get(self.t), self.est[1].get(self.t), 0.02)
@@ -107,6 +133,25 @@ def test_simulated_motor_matches_the_bench():
     for _ in range(1000):
         motor.step(0.30, 0.002)
     assert 8.0 < motor.speed < 10.0
+
+
+@pytest.mark.parametrize("load", [{}, GRABBY], ids=["stand", "grabby"])
+@pytest.mark.parametrize("v,w", [(0.1, 0.0), (0.0, 1.0), (0.3, 0.0)])
+@pytest.mark.parametrize("seed", range(4))
+def test_smooth_start_with_late_encoder_reports(load, v, w, seed):
+    """On the car, one long push made slow moves jump to 2.5x and then stall."""
+    rig = Rig()
+    rig.motors = [StandMotor(**load), StandMotor(**load)]
+    rig.random, rig.report_delay = Random(seed), 0.05
+    rig.next_msg = rig.random.uniform(0.0, 0.1)
+    log = rig.run(5.0, v, w)
+    goal = twist_to_wheel_speeds(v, w, rig.cfg)
+    for i in (0, 1):
+        speeds = [abs(row[1][i]) for row in log]
+        assert max(speeds) < 1.5 * abs(goal[i])
+        moving = next(k for k, s in enumerate(speeds) if s > 0.0)
+        assert min(speeds[moving:]) > 0.0                    # no stall
+    assert average_speeds(log) == pytest.approx(goal, rel=0.05)
 
 
 def test_dragged_wheel_is_held_back():

@@ -35,9 +35,12 @@ twist_to_drv:
     ki: 0.05
     integral_limit: 0.3
 
-    # Starting a stopped wheel (needed between 25% and 30% off the ground)
-    start_duty: 0.30
-    start_ramp_per_s: 0.4      # keeps adding power until the wheel turns
+    # Starting a stopped wheel (needed between 25% and 30% off the ground).
+    # Push briefly, wait for the encoders, then push longer and harder if needed.
+    start_duty: 0.34
+    start_ramp_per_s: 0.4
+    start_pulse_s: 0.10        # first push; longer = more overshoot at low speed
+    start_wait_s: 0.16
 
     # Safety stops
     feedback_timeout_s: 0.35   # no encoder data

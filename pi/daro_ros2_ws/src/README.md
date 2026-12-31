@@ -41,9 +41,19 @@ ros2 launch daro_bringup manual_drive.launch.py
 ros2 launch daro_bringup manual_drive.launch.py esp_port:=/dev/ttyUSB0 baud:=460800
 ```
 
+**Connect a controller** (on the Pi, no sudo; works for new and previously paired ones):
+```bash
+python3 ~/Code/Roshis-car/pi/tools/pair_controller.py
+```
+Press the Xbox button, or hold the small pair button for a new controller. Wait for `READY`:
+a solid light alone does not mean DARO can read the sticks.
+
 **Xbox controls:**
-- Left stick Y → forward / backward
-- Right stick X → rotate left / right
+- Left stick up/down: forward/back, up to 0.3 m/s
+- Left stick left/right: turn, up to 1 rad/s
+- There is no safety button: the wheels move as soon as the left stick does
+
+Change these in `daro_bringup/config/teleop_joy.yaml`.
 
 ---
 

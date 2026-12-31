@@ -1,28 +1,45 @@
 twist_to_drv:
   ros__parameters:
-    cmd_vel_topic: "/cmd_vel"
+    cmd_vel_topic: "/cmd_vel"                 # m/s and rad/s
+    joint_states_topic: "/wheel/joint_states" # encoder feedback
     tx_topic: "/esp32/tx_json"
-
-    linear_x_scale: 1.0
-    angular_z_scale: 1.0
-
-    # minimum wheel command magnitude (normalized 0..1)
-    deadband: 0.03
 
     cmd_timeout_s: 0.3
     publish_hz: 50.0
 
-    linear_sign: 1
-    angular_sign: 1
+    # The motors run opposite to the ROS convention (+x forward, +yaw left), so
+    # flip here. Every /cmd_vel source (joystick, Nav2) then agrees with odometry.
+    left_motor_sign: -1
+    right_motor_sign: -1
 
-    # Left wheel slew (normalized units/sec, range is -1.0 to 1.0)
-    left_slew_up: 3.0
-    left_slew_down: 6.0
-    left_slew_reverse: 2.0
-    left_reverse_brake_ms: 40
+    # Geometry: keep the same as wheel_odom.yaml
+    wheel_radius_m: 0.045
+    wheel_separation_m: 0.2413
 
-    # Right wheel slew
-    right_slew_up: 3.0
-    right_slew_down: 6.0
-    right_slew_reverse: 2.0
-    right_reverse_brake_ms: 40
+    # Limits
+    max_wheel_rad_s: 10.0      # 0.45 m/s at the wheel
+    min_wheel_rad_s: 0.3       # slower requests are treated as stop
+    accel_rad_s2: 10.0
+    decel_rad_s2: 40.0
+    max_duty: 0.5              # power cap, 0..1
+    max_brake_duty: 0.15       # reverse power to slow a wheel that is too fast; 0 = coast
+    duty_slew_per_s: 3.0
+
+    # Power guess for a given speed: ff_static + ff_per_rad_s * speed.
+    # Rough values from the wheels-up test (30% power -> about 9 rad/s).
+    ff_static: 0.05
+    ff_per_rad_s: 0.029
+
+    # Encoder correction on top of that guess
+    kp: 0.03
+    ki: 0.05
+    integral_limit: 0.3
+
+    # Starting a stopped wheel (needed between 25% and 30% off the ground)
+    start_duty: 0.30
+    start_ramp_per_s: 0.4      # keeps adding power until the wheel turns
+
+    # Safety stops
+    feedback_timeout_s: 0.35   # no encoder data
+    stall_timeout_s: 1.0       # at max_duty without turning
+    opposed_timeout_s: 1.0     # turning against the command

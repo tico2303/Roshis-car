@@ -1,278 +1,153 @@
 #!/usr/bin/env python3
 """
-Convert geometry_msgs/Twist to differential drive commands (drv2).
+Drive the wheels at the speeds requested on /cmd_vel.
 
-Subscribes to /cmd_vel and publishes NDJSON to /esp32/tx_json.
-
-Output format:
+Subscribes to /cmd_vel (geometry_msgs/Twist, real units: m/s and rad/s) and
+/wheel/joint_states (encoder feedback), and publishes motor power as NDJSON on
+/esp32/tx_json:
   {"type":"drv2","left":<float -1..1>,"right":<float -1..1>}
+
+The control maths lives in wheel_speed_control.py. The motors are stopped when
+commands stop arriving, encoder data stops arriving, or a wheel faults.
 """
 from __future__ import annotations
 
 import json
-import math
-import time
-from dataclasses import dataclass
+from dataclasses import fields
 
 import rclpy
+from geometry_msgs.msg import Twist
+from rclpy.clock import Clock, ClockType
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
-from geometry_msgs.msg import Twist
+from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
-
-def clamp(v: float, lo: float, hi: float) -> float:
-    return lo if v < lo else hi if v > hi else v
-
-
-def sign_f(x: float) -> float:
-    return 1.0 if x > 0 else -1.0 if x < 0 else 0.0
-
-
-@dataclass
-class DriveConfig:
-    """Core drive mapping + safety timing."""
-    linear_x_scale: float = 1.0
-    angular_z_scale: float = 1.0
-
-    deadband: float = 0.03       # minimum magnitude (normalized 0..1)
-
-    cmd_timeout_s: float = 0.05
-    publish_hz: float = 50.0
-
-    linear_sign: int = 1
-    angular_sign: int = 1
-
-
-@dataclass
-class AxisSlewConfig:
-    """
-    Slew limits in normalized units per second (range is -1.0 to 1.0).
-    """
-    slew_up: float = 3.0         # increasing magnitude
-    slew_down: float = 6.0       # decreasing magnitude
-    slew_reverse: float = 2.0    # sign changes
-    reverse_brake_ms: int = 60   # forced zero window during reversal
-
-
-@dataclass
-class AxisState:
-    """Per-axis command + smoothed output + reversal brake window."""
-    cmd: float = 0.0
-    out: float = 0.0
-    reverse_until: float = 0.0
+from daro_actuation.wheel_speed_control import (
+    ControlConfig,
+    DiffDriveController,
+    SpeedEstimator,
+)
 
 
 class TwistToDrvNode(Node):
-    """
-    Subscribes to /cmd_vel and publishes NDJSON drv2 commands to /esp32/tx_json.
-
-    Twist conversion (differential drive):
-      left  = linear.x - angular.z
-      right = linear.x + angular.z
-    Both clamped to [-1.0, 1.0].
-    """
 
     def __init__(self) -> None:
         super().__init__("twist_to_drv")
 
-        # -------------------- Params --------------------
-        self.declare_parameter("cmd_vel_topic", "/cmd_vel")
-        self.declare_parameter("tx_topic", "/esp32/tx_json")
+        cmd_vel_topic = self._param("cmd_vel_topic", "/cmd_vel")
+        joint_topic = self._param("joint_states_topic", "/wheel/joint_states")
+        tx_topic = self._param("tx_topic", "/esp32/tx_json")
+        self._left_joint = self._param("left_joint", "left_wheel_joint")
+        self._right_joint = self._param("right_joint", "right_wheel_joint")
 
-        self.declare_parameter("linear_x_scale", 1.0)
-        self.declare_parameter("angular_z_scale", 1.0)
-        self.declare_parameter("deadband", 0.03)
-        self.declare_parameter("cmd_timeout_s", 0.05)
-        self.declare_parameter("publish_hz", 50.0)
-        self.declare_parameter("linear_sign", 1)
-        self.declare_parameter("angular_sign", 1)
+        # +1 or -1: which way each motor turns for positive power
+        self._left_motor_sign = self._sign_param("left_motor_sign")
+        self._right_motor_sign = self._sign_param("right_motor_sign")
 
-        # Left wheel slew
-        self.declare_parameter("left_slew_up", 3.0)
-        self.declare_parameter("left_slew_down", 6.0)
-        self.declare_parameter("left_slew_reverse", 2.0)
-        self.declare_parameter("left_reverse_brake_ms", 60)
+        self._cmd_timeout_s = self._param("cmd_timeout_s", 0.3)
+        period_s = 1.0 / max(1.0, self._param("publish_hz", 50.0))
 
-        # Right wheel slew
-        self.declare_parameter("right_slew_up", 3.0)
-        self.declare_parameter("right_slew_down", 6.0)
-        self.declare_parameter("right_slew_reverse", 2.0)
-        self.declare_parameter("right_reverse_brake_ms", 60)
+        # A steady clock on the robot: the Pi's date jumps when it syncs after
+        # boot, which must not make old commands look fresh. Simulated time in
+        # Gazebo, which does not run at a constant rate.
+        if self.get_parameter("use_sim_time").value:
+            self._clock = self.get_clock()
+        else:
+            self._clock = Clock(clock_type=ClockType.STEADY_TIME)
 
-        self.cfg = self._load_drive_config()
-        self.left_slew = self._load_axis_slew("left")
-        self.right_slew = self._load_axis_slew("right")
+        # Every ControlConfig field is a ROS parameter of the same name.
+        cfg = ControlConfig(
+            **{f.name: self._param(f.name, f.default)
+               for f in fields(ControlConfig)})
+        self._control = DiffDriveController(cfg)
+        self._left_speed = SpeedEstimator(cfg.feedback_timeout_s)
+        self._right_speed = SpeedEstimator(cfg.feedback_timeout_s)
 
-        self._period_s = 1.0 / max(1.0, self.cfg.publish_hz)
+        self._cmd = (0.0, 0.0)
+        self._cmd_time = float("-inf")
+        self._last_tick = self._now()
+        self._period_s = period_s
 
-        cmd_vel_topic = str(self.get_parameter("cmd_vel_topic").value)
-        tx_topic = str(self.get_parameter("tx_topic").value)
-
-        qos = QoSProfile(depth=10)
-        qos.reliability = ReliabilityPolicy.BEST_EFFORT
-
-        self._sub = self.create_subscription(Twist, cmd_vel_topic, self._on_cmd_vel, qos)
+        cmd_qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.create_subscription(Twist, cmd_vel_topic, self._on_cmd_vel, cmd_qos)
+        self.create_subscription(JointState, joint_topic, self._on_joints, 10)
         self._pub = self.create_publisher(String, tx_topic, 10)
+        self.create_timer(period_s, self._tick, clock=self._clock)
 
-        # -------------------- State --------------------
-        self._last_rx_time = 0.0
-        self._left = AxisState()
-        self._right = AxisState()
-
-        self._timer = self.create_timer(self._period_s, self._tick)
-
-        # -------------------- Logs --------------------
-        self.get_logger().info(f"Subscribing: {cmd_vel_topic}")
-        self.get_logger().info(f"Publishing:  {tx_topic}  (drv2 format)")
         self.get_logger().info(
-            f"deadband={self.cfg.deadband} "
-            f"timeout={self.cfg.cmd_timeout_s}s hz={self.cfg.publish_hz}"
-        )
+            f"Speed control: {cmd_vel_topic} + {joint_topic} -> {tx_topic} "
+            f"(max duty {cfg.max_duty}, max wheel speed {cfg.max_wheel_rad_s} rad/s)")
 
-    # -------------------- Param loading --------------------
+    def _now(self) -> float:
+        return self._clock.now().nanoseconds * 1e-9
 
-    def _load_drive_config(self) -> DriveConfig:
-        return DriveConfig(
-            linear_x_scale=float(self.get_parameter("linear_x_scale").value),
-            angular_z_scale=float(self.get_parameter("angular_z_scale").value),
-            deadband=float(self.get_parameter("deadband").value),
-            cmd_timeout_s=float(self.get_parameter("cmd_timeout_s").value),
-            publish_hz=float(self.get_parameter("publish_hz").value),
-            linear_sign=int(self.get_parameter("linear_sign").value),
-            angular_sign=int(self.get_parameter("angular_sign").value),
-        )
+    def _param(self, name: str, default):
+        return self.declare_parameter(name, default).value
 
-    def _load_axis_slew(self, prefix: str) -> AxisSlewConfig:
-        return AxisSlewConfig(
-            slew_up=max(0.1, float(self.get_parameter(f"{prefix}_slew_up").value)),
-            slew_down=max(0.1, float(self.get_parameter(f"{prefix}_slew_down").value)),
-            slew_reverse=max(0.1, float(self.get_parameter(f"{prefix}_slew_reverse").value)),
-            reverse_brake_ms=max(0, int(self.get_parameter(f"{prefix}_reverse_brake_ms").value)),
-        )
-
-    # -------------------- CmdVel handling --------------------
+    def _sign_param(self, name: str) -> int:
+        value = self._param(name, 1)
+        if value not in (1, -1):
+            raise ValueError(f"{name} must be 1 or -1, got {value}")
+        return value
 
     def _on_cmd_vel(self, msg: Twist) -> None:
-        self._last_rx_time = time.monotonic()
-        left_cmd, right_cmd = self._twist_to_diff(msg)
-        self._left.cmd = left_cmd
-        self._right.cmd = right_cmd
+        self._cmd = (msg.linear.x, msg.angular.z)
+        self._cmd_time = self._now()
 
-    def _twist_to_diff(self, msg: Twist) -> tuple[float, float]:
-        """Convert Twist to differential drive commands in [-1.0, 1.0]."""
-        lx = clamp(msg.linear.x * self.cfg.linear_x_scale, -1.0, 1.0) * self.cfg.linear_sign
-        az = clamp(msg.angular.z * self.cfg.angular_z_scale, -1.0, 1.0) * self.cfg.angular_sign
-
-        left = clamp(lx - az, -1.0, 1.0)
-        right = clamp(lx + az, -1.0, 1.0)
-
-        db = self.cfg.deadband
-        if abs(left) < db:
-            left = 0.0
-        if abs(right) < db:
-            right = 0.0
-
-        return left, right
-
-    # -------------------- Tick --------------------
+    def _on_joints(self, msg: JointState) -> None:
+        now = self._now()
+        positions = dict(zip(msg.name, msg.position))
+        if self._left_joint in positions and self._right_joint in positions:
+            self._left_speed.update(positions[self._left_joint], now)
+            self._right_speed.update(positions[self._right_joint], now)
 
     def _tick(self) -> None:
-        now = time.monotonic()
+        now = self._now()
+        # Cap dt so a scheduling hiccup cannot cause a large control step.
+        dt = min(now - self._last_tick, 3.0 * self._period_s)
+        self._last_tick = now
 
-        if self._is_timed_out(now):
-            left_cmd = 0.0
-            right_cmd = 0.0
-            self._left.reverse_until = 0.0
-            self._right.reverse_until = 0.0
-        else:
-            left_cmd = self._left.cmd
-            right_cmd = self._right.cmd
+        fresh = now - self._cmd_time <= self._cmd_timeout_s
+        v, w = self._cmd if fresh else (0.0, 0.0)
 
-        self._left.out = self._apply_axis_smoothing(now, left_cmd, self._left, self.left_slew)
-        self._right.out = self._apply_axis_smoothing(now, right_cmd, self._right, self.right_slew)
+        left, right = self._control.step(
+            v, w, self._left_speed.get(now), self._right_speed.get(now), dt)
+        self._report_problems(moving_requested=bool(v or w))
+        self._publish(left * self._left_motor_sign,
+                      right * self._right_motor_sign)
 
-        self._publish_drive(self._left.out, self._right.out)
+    def _report_problems(self, moving_requested: bool) -> None:
+        if self._control.fault:
+            self.get_logger().error(
+                f"Motors stopped: {self._control.fault}. "
+                "Send a stop command to try again.",
+                throttle_duration_sec=2.0)
+        elif self._control.waiting_for_encoders and moving_requested:
+            self.get_logger().warning(
+                "Not driving: no fresh encoder data on the joint states topic.",
+                throttle_duration_sec=2.0)
 
-    def _is_timed_out(self, now: float) -> bool:
-        return (now - self._last_rx_time) > self.cfg.cmd_timeout_s
-
-    # -------------------- Smoothing --------------------
-
-    def _apply_axis_smoothing(
-        self, now: float, cmd: float, state: AxisState, cfg: AxisSlewConfig
-    ) -> float:
-        state.reverse_until = self._update_reverse_until(
-            now=now,
-            cmd=cmd,
-            out=state.out,
-            reverse_until=state.reverse_until,
-            brake_ms=cfg.reverse_brake_ms,
-        )
-
-        cmd_effective = 0.0 if now < state.reverse_until else cmd
-
-        step = self._max_step(cmd_effective, state.out, cfg)
-        return self._step_toward(state.out, cmd_effective, step)
-
-    def _update_reverse_until(
-        self, now: float, cmd: float, out: float, reverse_until: float, brake_ms: int
-    ) -> float:
-        is_reversal = (
-            abs(cmd) > 1e-6
-            and abs(out) > 1e-6
-            and sign_f(cmd) != sign_f(out)
-        )
-        if not is_reversal:
-            return reverse_until
-
-        brake_s = max(0.0, brake_ms / 1000.0)
-        return max(reverse_until, now + brake_s)
-
-    def _max_step(self, cmd: float, out: float, cfg: AxisSlewConfig) -> float:
-        dt = self._period_s
-
-        is_reversal = (
-            abs(cmd) > 1e-6
-            and abs(out) > 1e-6
-            and sign_f(cmd) != sign_f(out)
-        )
-        if is_reversal:
-            rate = cfg.slew_reverse
-        else:
-            rate = cfg.slew_up if abs(cmd) > abs(out) else cfg.slew_down
-
-        return max(1e-6, rate * dt)
-
-    def _step_toward(self, current: float, target: float, max_step: float) -> float:
-        delta = target - current
-        if abs(delta) <= max_step:
-            return target
-        return current + (max_step if delta > 0 else -max_step)
-
-    # -------------------- Publish --------------------
-
-    def _publish_drive(self, left: float, right: float) -> None:
-        payload = {
-            "type": "drv2",
-            "left": round(left, 4),
-            "right": round(right, 4),
-        }
-        msg = String()
-        msg.data = json.dumps(payload, separators=(",", ":"))
-        self._pub.publish(msg)
+    def _publish(self, left: float, right: float) -> None:
+        # "+ 0.0" turns -0.0 into 0.0
+        self._pub.publish(String(data=json.dumps(
+            {"type": "drv2",
+             "left": round(left, 4) + 0.0,
+             "right": round(right, 4) + 0.0},
+            separators=(",", ":"))))
 
 
 def main() -> None:
     rclpy.init()
-    node = None
+    node = TwistToDrvNode()
     try:
-        node = TwistToDrvNode()
         rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
-        if node is not None:
-            node.destroy_node()
-        rclpy.shutdown()
+        node.destroy_node()
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

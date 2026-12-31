@@ -20,6 +20,7 @@ def generate_launch_description():
     default_buttons_params = os.path.join(bringup_share, "config", "joy_buttons_params.yaml")
     default_buttons_map = os.path.join(bringup_share, "config", "joy_buttons_map.yaml")
     default_twist_params = os.path.join(bringup_share, "config", "twist_to_drv.yaml")
+    sensor_params = os.path.join(bringup_share, "config", "daro.yaml")
 
     joy_dev = LaunchConfiguration("joy_dev")
     teleop_params = LaunchConfiguration("teleop_params")
@@ -122,6 +123,15 @@ def generate_launch_description():
             name="twist_to_drv",
             output="screen",
             parameters=[default_twist_params],
+        ),
+        # 5) enc_json: wheel encoder feedback; twist_to_drv will not drive without it
+        Node(
+            condition=IfCondition(use_actuation),
+            package="daro_sensors",
+            executable="enc_json",
+            name="enc_json_node",
+            output="screen",
+            parameters=[sensor_params],
         ),
         # bridge from ros to esp32 serial
          Node(

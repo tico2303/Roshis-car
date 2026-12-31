@@ -279,9 +279,9 @@ bt_navigator:
 
     # Nav2 Jazzy automatically loads all BT node plugins — no plugin_lib_names needed.
     # Specifying them explicitly causes "already registered" errors on startup.
-    # Use Nav2's built-in default behavior tree (no custom BT XML needed yet)
-    default_nav_to_pose_bt_xml: ""
-    default_nav_through_poses_bt_xml: ""
+    # Empty string causes "Empty Tree" crash — point to Nav2's built-in default BTs.
+    default_nav_to_pose_bt_xml: "/opt/ros/jazzy/share/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_and_recovery.xml"
+    default_nav_through_poses_bt_xml: "/opt/ros/jazzy/share/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml"
 
 # -----------------------------------------------------------------------------
 # Behavior Server — recovery behaviors (spin, backup, wait, drive on heading)

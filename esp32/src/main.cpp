@@ -120,6 +120,22 @@ static void handleFeed(uint32_t seq, const Protocol::FeedCmd& cmd) {
 // -------------------- setup() --------------------
 
 void setup() {
+  // ---- Force motor pins LOW immediately ----
+  // GPIO 14 (right motor IN2) is the ESP32 JTAG MTCK pin and floats HIGH
+  // during the boot sequence, causing the right motor to spin before firmware
+  // initialises. Driving all four motor pins OUTPUT LOW here suppresses that
+  // glitch before LEDC takes ownership of them in Motor::begin().
+  const uint8_t motorPins[] = {
+    (uint8_t)RobotConfig::LEFT_PINS.in1,
+    (uint8_t)RobotConfig::LEFT_PINS.in2,
+    (uint8_t)RobotConfig::RIGHT_PINS.in1,
+    (uint8_t)RobotConfig::RIGHT_PINS.in2,
+  };
+  for (uint8_t pin : motorPins) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+  }
+
   // Enlarge TX buffer so enc+imu telemetry doesn't overflow the
   // default 128-byte UART FIFO when multiple messages queue up.
   Serial.setTxBufferSize(1024);

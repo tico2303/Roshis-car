@@ -124,7 +124,8 @@ Tests are standalone programs in `src/test/` selected via PlatformIO build envir
 - `daro_sim` - Gazebo Harmonic simulation, no physical hardware needed. Key files:
   - `launch/sim.launch.py` — Gazebo world + robot spawn + gz_bridge + SLAM Toolbox
   - `worlds/test_world.sdf` — test environment (boxes, walls, pillar)
-  - `config/gz_bridge.yaml` — topic bridge config between Gazebo and ROS2 (`/scan`, `/odom`, `/cmd_vel`, `/tf`, `/clock`, `/joint_states`)
+  - `config/gz_bridge.yaml` — topic bridge config between Gazebo and ROS2 (`/scan`, `/clock`, wheel angles, motor torque, `/ground_truth`)
+  - `daro_sim/sim_esp32_node.py` — stands in for the ESP32 (motors, encoders, 250 ms timeout), so the real `twist_to_drv`, `enc_json` and `wheel_odom` nodes run in simulation
 
 ### Python App (`pi/app/`)
 

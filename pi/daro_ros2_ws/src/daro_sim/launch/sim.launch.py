@@ -4,8 +4,9 @@ sim.launch.py — Gazebo Harmonic simulation for DARO (no physical hardware need
 
 What runs:
   - Gazebo with test_world.sdf (boxes, walls, pillar)
-  - daro.sdf robot spawned at origin (blue box, two wheels, simulated LiDAR)
-  - gz_bridge: /scan, /odom, /cmd_vel, /tf, /clock, /joint_states
+  - daro.sdf robot spawned at origin (physics and simulated LiDAR)
+  - sim_esp32: stands in for the ESP32 (motors, encoders, command timeout)
+  - The real twist_to_drv, enc_json and wheel_odom nodes, with their normal settings
   - slam_core: robot_state_publisher, base_link→laser TF, SLAM Toolbox
 
 Usage:
@@ -85,9 +86,30 @@ def generate_launch_description():
         parameters=[{"config_file": bridge_yaml}],
     )
 
-    # ── 4. SLAM core: RSP, static TF, SLAM Toolbox ───────────────────────────
-    # Gazebo DiffDrive publishes odom→base_link via gz_bridge, so we don't
-    # need the static identity TF (publish_odom_tf:=false).
+    # ── 4. Drive chain: the same nodes and settings as the real robot ─────────
+    # /cmd_vel -> twist_to_drv -> sim_esp32 -> Gazebo -> sim_esp32 -> enc_json
+    #          -> wheel_odom -> /odom
+    sim_time = {"use_sim_time": True}
+    cfg = os.path.join(bringup, "config")
+    drive_chain = [
+        Node(package="daro_sim", executable="sim_esp32", name="sim_esp32",
+             output="screen", parameters=[sim_time]),
+        Node(package="daro_actuation", executable="twist_to_drv",
+             name="twist_to_drv", output="screen",
+             parameters=[os.path.join(cfg, "twist_to_drv.yaml"), sim_time]),
+        Node(package="daro_sensors", executable="enc_json",
+             name="enc_json_node", output="screen",
+             parameters=[os.path.join(cfg, "daro.yaml"), sim_time]),
+        # No EKF in simulation, so wheel odometry provides /odom and its TF.
+        Node(package="daro_sensors", executable="wheel_odom",
+             name="wheel_odom_node", output="screen",
+             parameters=[os.path.join(cfg, "wheel_odom.yaml"), sim_time,
+                         {"publish_tf": True, "odom_topic": "/odom"}]),
+    ]
+
+    # ── 5. SLAM core: RSP, static TF, SLAM Toolbox ───────────────────────────
+    # wheel_odom publishes odom→base_link, so we don't need the static identity
+    # TF (publish_odom_tf:=false).
     include_slam_core = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(slam_share, "launch", "slam_core.launch.py")
@@ -99,7 +121,7 @@ def generate_launch_description():
         }.items(),
     )
 
-    # ── 5. Optional RViz ──────────────────────────────────────────────────────
+    # ── 6. Optional RViz ──────────────────────────────────────────────────────
     rviz_node = Node(
         package="rviz2",
         executable="rviz2",
@@ -125,6 +147,7 @@ def generate_launch_description():
         # Bridge + SLAM stack after robot is spawned (needs Gazebo topics)
         TimerAction(period=5.0, actions=[
             gz_bridge,
+            *drive_chain,
             include_slam_core,
             rviz_node,
         ]),

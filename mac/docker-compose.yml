@@ -1,0 +1,21 @@
+name: daro-sim
+services:
+  sim:
+    build: .
+    image: daro-sim:jazzy
+    container_name: daro_sim
+    init: true
+    shm_size: 512m
+    ports:
+      # Localhost only: the VNC desktop has no password.
+      - "127.0.0.1:6080:6080"
+    volumes:
+      - ../pi/daro_ros2_ws/src:/ws/src:ro
+      - .:/mac:ro
+    environment:
+      # Deliberately NOT the robot's domain (27), and never leaves the container,
+      # so simulated /cmd_vel cannot reach the real car.
+      ROS_DOMAIN_ID: "42"
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      GZ_IP: 127.0.0.1
+      LIBGL_ALWAYS_SOFTWARE: "1"

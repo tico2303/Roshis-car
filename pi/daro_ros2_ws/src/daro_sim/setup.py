@@ -22,5 +22,9 @@ setup(
     description="DARO Gazebo simulation",
     license="TODO: License declaration",
     extras_require={"test": ["pytest"]},
-    entry_points={"console_scripts": []},
+    entry_points={
+        "console_scripts": [
+            "sim_esp32 = daro_sim.sim_esp32_node:main",
+        ],
+    },
 )

@@ -11,7 +11,10 @@
 
   <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>daro_actuation</exec_depend>
+  <exec_depend>daro_bringup</exec_depend>
   <exec_depend>daro_description</exec_depend>
+  <exec_depend>daro_sensors</exec_depend>
   <exec_depend>daro_slam</exec_depend>
 
   <test_depend>ament_copyright</test_depend>

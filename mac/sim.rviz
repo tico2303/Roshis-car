@@ -1,0 +1,42 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - {Class: rviz_default_plugins/Grid, Name: Grid, Enabled: true, Value: true, Cell Size: 0.5, Plane Cell Count: 20}
+    - Class: rviz_default_plugins/Map
+      Name: Map
+      Enabled: true
+      Value: true
+      Topic: {Value: /map, Durability Policy: Transient Local, Reliability Policy: Reliable, Depth: 1, History Policy: Keep Last}
+    - Class: rviz_default_plugins/LaserScan
+      Name: LaserScan
+      Enabled: true
+      Value: true
+      Style: Points
+      Size (Pixels): 4
+      Color Transformer: FlatColor
+      Color: 255; 60; 60
+      Topic: {Value: /scan, Reliability Policy: Best Effort, Durability Policy: Volatile, Depth: 5, History Policy: Keep Last}
+    - Class: rviz_default_plugins/RobotModel
+      Name: DARO
+      Enabled: true
+      Value: true
+      Description Source: Topic
+      Description Topic: {Value: /robot_description, Durability Policy: Transient Local, Reliability Policy: Reliable, Depth: 1, History Policy: Keep Last}
+  Global Options: {Background Color: 48; 48; 48, Fixed Frame: map, Frame Rate: 20}
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.8
+      Pitch: 0.7
+      Yaw: 3.6
+      Target Frame: base_link
+      Focal Point: {X: 0, Y: 0, Z: 0}
+Window Geometry:
+  Displays: {collapsed: true}
+  Hide Left Dock: true
+  Hide Right Dock: true

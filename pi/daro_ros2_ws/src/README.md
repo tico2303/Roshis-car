@@ -140,9 +140,15 @@ ros2 launch daro_sim sim.launch.py rviz:=true
 rviz2 -d <path>/daro_bringup/rviz/slam.rviz
 ```
 
+**What is simulated:** Gazebo provides physics and the LiDAR. `sim_esp32` stands in for the
+ESP32 (motor torque, encoders, 250 ms timeout), so the real `twist_to_drv`, `enc_json` and
+`wheel_odom` nodes run with their normal settings. The IMU, EKF, ToF and bumper are not simulated.
+`/ground_truth` is the true position, for checking odometry.
+
 **Drive the simulated robot:**
 - Xbox controller works the same as the real robot
 - Or use keyboard teleop: `ros2 run teleop_twist_keyboard teleop_twist_keyboard`
+  Hold the key to keep driving: the drive node stops 0.3 s after the last command.
 
 ---
 
@@ -187,7 +193,7 @@ rviz2 -d <path>/daro_bringup/rviz/slam.rviz
 |---|---|---|
 | `daro.yaml` | `daro_bringup` | Change sensor topics, frame IDs, serial port |
 | `wheel_odom.yaml` | `daro_bringup` | Adjust wheel radius, track width |
-| `twist_to_drv.yaml` | `daro_bringup` | Tune drive slew rates, deadband, speed scaling |
+| `twist_to_drv.yaml` | `daro_bringup` | Wheel speed control: motor direction, limits, gains, safety stops |
 | `teleop_joy.yaml` | `daro_bringup` | Remap joystick axes / buttons |
 | `ekf.yaml` | `daro_slam` | Tune sensor fusion weights and covariances |
 | `lidar.yaml` | `daro_slam` | Change LiDAR serial port or scan mode |

@@ -19,3 +19,21 @@ services:
       ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
       GZ_IP: 127.0.0.1
       LIBGL_ALWAYS_SOFTWARE: "1"
+
+  # Live view of the real car's LiDAR. Start it with ./live_lidar.sh
+  live:
+    image: daro-sim:jazzy
+    container_name: daro_live
+    profiles: [live]
+    init: true
+    shm_size: 512m
+    command: /mac/start_live.sh
+    ports:
+      - "127.0.0.1:6080:6080"
+    volumes:
+      - ../pi/daro_ros2_ws/src:/ws/src:ro
+      - .:/mac:ro
+    environment:
+      ROS_DOMAIN_ID: "43"
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      LIBGL_ALWAYS_SOFTWARE: "1"

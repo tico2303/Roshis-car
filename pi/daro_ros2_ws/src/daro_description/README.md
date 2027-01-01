@@ -43,6 +43,7 @@ base_link origin = geometric centre of the chassis footprint, at floor level
 | Caster X | front centre of chassis | +0.1112 m |
 | LiDAR X | 7.25" from front (same as wheel axle) | -0.0730 m |
 | LiDAR Z | 1.6" above base | 0.0406 m |
+| LiDAR yaw | Mounted facing backwards | 3.14159 rad (180°) |
 
 ---
 

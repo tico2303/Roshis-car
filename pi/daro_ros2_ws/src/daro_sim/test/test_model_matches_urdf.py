@@ -30,6 +30,13 @@ def test_lidar_position_on_the_floor_plan():
     assert sdf_position("laser")[:2] == pytest.approx(urdf_origin("laser_joint")[:2])
 
 
+def test_lidar_faces_backwards_in_both():
+    urdf = URDF.find("joint[@name='laser_joint']/origin").get("rpy").split()
+    sdf = SDF.find("link[@name='laser']/pose").text.split()[3:]
+    assert [float(x) for x in urdf] == pytest.approx([0, 0, 3.14159265])
+    assert [float(x) for x in sdf] == pytest.approx([0, 0, 3.14159265])
+
+
 @pytest.mark.parametrize("part", ["visual", "collision"])
 def test_sizes(part):
     wheel = URDF.find(f"link[@name='left_wheel']/{part}/geometry/cylinder")

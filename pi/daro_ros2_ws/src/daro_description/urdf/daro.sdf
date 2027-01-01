@@ -136,7 +136,7 @@
 
     <!-- ── LiDAR ── -->
     <link name="laser">
-      <pose>-0.0730 0 0.10 0 0 0</pose>
+      <pose>-0.0730 0 0.10 0 0 3.14159265</pose>
       <inertial>
         <mass>0.05</mass>
         <inertia>

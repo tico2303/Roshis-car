@@ -129,8 +129,9 @@
     <child link="laser"/>
     <!-- x: -0.0730 m (7.25" from front = same as wheel axle line)
          y:  0.0    (centred)
-         z:  0.0406 m (1.6" above base) -->
-    <origin xyz="-0.0730 0 0.0406" rpy="0 0 0"/>
+         z:  0.0406 m (1.6" above base)
+         yaw: 180 deg, the LiDAR is mounted facing backwards (confirmed on the car) -->
+    <origin xyz="-0.0730 0 0.0406" rpy="0 0 3.14159265"/>
   </joint>
 
 </robot>

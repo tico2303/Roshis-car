@@ -20,6 +20,7 @@
 
 #include "i2c_bus.h"
 #include "i2c_sensor.h"
+#include "sensor_task.h"
 #include "tof/tof_manager.h"
 #include "bmi160_imu.h"
 
@@ -51,8 +52,12 @@ static I2CSensor* i2cSensors[] = {
 static constexpr size_t I2C_SENSOR_COUNT =
   sizeof(i2cSensors) / sizeof(i2cSensors[0]);
 
-static constexpr uint32_t SENSOR_POLL_PERIOD_MS = 10;
-static uint32_t nextSensorMs = 0;
+// Reads the sensors on the other core, so a stuck I2C bus cannot delay the motors.
+static SensorTask<I2C_SENSOR_COUNT> sensorTask(i2c, i2cSensors);
+
+static void reportSensorHealth(const char* name, bool working) {
+  proto.sendErr("debug", 0, name, working ? "OK" : "FAIL");
+}
 
 // -------------------- Control loop timing --------------------
 
@@ -136,6 +141,9 @@ void setup() {
     digitalWrite(pin, LOW);
   }
 
+  // System log text shares this serial port and would cut into messages to the Pi.
+  esp_log_level_set("*", ESP_LOG_NONE);
+
   // Enlarge TX buffer so enc+imu telemetry doesn't overflow the
   // default 128-byte UART FIFO when multiple messages queue up.
   Serial.setTxBufferSize(1024);
@@ -171,10 +179,8 @@ void setup() {
     proto.sendErr("debug", 0, "[I2C] begin OK");
   }
 
-  for (size_t i = 0; i < I2C_SENSOR_COUNT; i++) {
-    I2CSensor* s = i2cSensors[i];
-    bool ok = s->begin(i2c);
-    proto.sendErr("debug", 0, s->name(), ok ? "OK" : "FAIL");
+  if (!sensorTask.start()) {
+    proto.sendErr("debug", 0, "sensor task", "FAIL");
   }
 
   // ---- Boot announce ----
@@ -209,15 +215,6 @@ void loop() {
   updateBumper();
   //feeder.update();
 
-  // ---- I2C sensor polling ----
-  if ((int32_t)(now - nextSensorMs) >= 0) {
-    nextSensorMs = now + SENSOR_POLL_PERIOD_MS;
-
-    for (size_t i = 0; i < I2C_SENSOR_COUNT; i++) {
-      I2CSensor* s = i2cSensors[i];
-      if (s->poll()) {
-        s->publish(proto);
-      }
-    }
-  }
+  // ---- I2C sensors: send what the sensor task has read ----
+  sensorTask.publish(proto, reportSensorHealth);
 }

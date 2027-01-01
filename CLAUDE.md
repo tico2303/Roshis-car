@@ -88,11 +88,13 @@ ESP32 encoders -> enc_json_node -> wheel_odom_node -> EKF -> SLAM Toolbox -> /ma
 - `lib/drive/drivetrain.h` - Arcade drive (throttle + steering) for L9110 motor drivers
 - `lib/drive/motor.h` - Newer motor class for DRV8871 drivers with encoder feedback
 - `lib/io/i2c_bus.h` - I2C bus abstraction with recovery
+- `lib/io/sensor_task.h` - Runs the I2C sensors on core 0, so a stuck bus (1 s per transfer in the ESP32 driver) cannot hold up the motor loop. Only this task may use the I2C bus.
 - `lib/sensors/tof/tof_manager.h` - VL53L0X time-of-flight sensor array manager
 - `lib/io/feeder.h` - Servo-based feeder control
 - `lib/io/led_controller.h` - WS2812 LED ring (32 LEDs, FastLED)
 
 Tests are standalone programs in `src/test/` selected via PlatformIO build environments (not a unit test framework).
+`esp32/test/host/run.sh` tests the IMU fault handling on the computer, without an ESP32.
 
 ### ROS2 Packages (`pi/daro_ros2_ws/src/`)
 

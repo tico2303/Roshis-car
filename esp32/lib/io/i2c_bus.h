@@ -20,6 +20,10 @@ public:
   // Debug / bring-up helper
   void scan(Stream& out);
 
+  // False when a line is stuck low: a transfer would block for 1 s (ESP32 driver limit).
+  // Only meaningful between transfers, from the task that uses the bus.
+  bool linesIdle() const;
+
   // Recovery helpers
   bool clearStuckBus();  // SCL pulses if SDA stuck low
   bool recover();        // end(), clearStuckBus(), begin()

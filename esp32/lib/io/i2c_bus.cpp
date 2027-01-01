@@ -46,6 +46,11 @@ void I2CBus::scan(Stream& out) {
   out.println(found);
 }
 
+bool I2CBus::linesIdle() const {
+  if (!_cfg.hasPins) return true;
+  return digitalRead(_cfg.sda) == HIGH && digitalRead(_cfg.scl) == HIGH;
+}
+
 bool I2CBus::clearStuckBus() {
   if (!_cfg.hasPins) return false;
 

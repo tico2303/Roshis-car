@@ -13,6 +13,8 @@ from rclpy.node import Node
 from std_msgs.msg import String
 import serial
 
+from daro_ndjson_bridge.link_watch import LinkWatch
+
 
 _TYPE_SAFE_RE = re.compile(r"[^a-z0-9_]+")
 
@@ -141,6 +143,8 @@ class NdjsonBridgeNode(Node):
         # RX uses a manual byte buffer instead of readline() for
         # reliable framing even when pyserial returns partial reads.
         self._rx_buf = bytearray()
+        # Reopens the port when the USB chip came up at the wrong speed
+        self._link = LinkWatch()
         self._rx_thread = threading.Thread(target=self._rx_loop, daemon=False)
 
         # TX queue — all serial writes go through the RX thread to avoid
@@ -185,6 +189,10 @@ class NdjsonBridgeNode(Node):
             # Clear the RX line buffer on fresh connection so we don't
             # try to parse a leftover partial line from a previous session
             self._rx_buf.clear()
+            # Drop commands queued while the port was closed: replaying old drive
+            # commands would move the robot late.
+            self._clear_tx_queue()
+            self._link.opened(time.monotonic())
             self.get_logger().info(f"Connected serial: {port} @ {baud}")
         except Exception as e:
             with self._ser_lock:
@@ -207,6 +215,33 @@ class NdjsonBridgeNode(Node):
                 ser.close()
             except Exception:
                 pass
+
+    def _clear_tx_queue(self) -> None:
+        while True:
+            try:
+                self._tx_queue.get_nowait()
+            except queue.Empty:
+                return
+
+    def _reopen_if_garbled(self) -> bool:
+        """Reopen the port when data keeps arriving but none of it is readable."""
+        if not self._link.should_reopen(time.monotonic()):
+            return False
+        tries = self._link.tries
+        self.get_logger().warning(
+            f"Serial data is unreadable (USB chip at the wrong speed?) - "
+            f"reopening the port, try {tries}"
+        )
+        if tries == self._link.fast_tries:
+            self.get_logger().error(
+                f"Still unreadable after {tries} tries; retrying every "
+                f"{self._link.slow_retry_s:.0f} s. Check the baud rate, the ESP32 "
+                "firmware and the USB cable."
+            )
+        self._close_serial()
+        self._rx_buf.clear()
+        time.sleep(0.2)
+        return True
 
     # ---------------- TX: ROS -> Serial ----------------
     def _on_tx_json(self, msg: String) -> None:
@@ -275,6 +310,9 @@ class NdjsonBridgeNode(Node):
                 time.sleep(reconnect_s)
                 continue
 
+            if self._reopen_if_garbled():
+                continue
+
             try:
                 # --- Drain TX queue (write before read so ESP32 gets
                 # commands promptly, and all I/O is on this one thread) ---
@@ -292,6 +330,7 @@ class NdjsonBridgeNode(Node):
 
                 # --- Read whatever bytes are available (up to 512). ---
                 chunk = ser.read(ser.in_waiting or 1)
+                self._link.received(len(chunk))
 
                 if not chunk:
                     continue
@@ -390,6 +429,9 @@ class NdjsonBridgeNode(Node):
             return
 
         self._rx_good += 1
+        tries = self._link.good(time.monotonic())
+        if tries:
+            self.get_logger().info(f"Serial data is readable again after {tries} reopening(s)")
 
         # Canonical JSON string output
         payload = json.dumps(obj, separators=(",", ":"))

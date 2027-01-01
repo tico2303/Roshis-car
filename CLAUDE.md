@@ -97,7 +97,7 @@ Tests are standalone programs in `src/test/` selected via PlatformIO build envir
 ### ROS2 Packages (`pi/daro_ros2_ws/src/`)
 
 #### Core / Hardware
-- `daro_ndjson_bridge` - Bridges ESP32 serial to ROS2 topics. Publishes to `/esp32/rx_json/<type>`, subscribes to `/esp32/tx_json`. Kills any stale process holding the port on launch.
+- `daro_ndjson_bridge` - Bridges ESP32 serial to ROS2 topics. Publishes to `/esp32/rx_json/<type>`, subscribes to `/esp32/tx_json`. Kills any stale process holding the port on launch. Reopens the port by itself when only garbage arrives: the ESP32 board's CP2102 USB chip often comes up at the wrong speed (about 300000 instead of 115200) when the port is opened.
 - `daro_actuation` - `twist_to_drv_node`: converts Twist messages to `drv2` drive commands
 - `daro_inputs` - `joy_buttons_node`: maps game controller buttons to actions
 - `daro_sensors` - Sensor bridge nodes: `enc_json_node` (encoders → JointState), `imu_json_node` (IMU → sensor_msgs/Imu), `tof_to_range_node` (ToF → Range), `wheel_odom_node` (JointState → nav_msgs/Odometry)

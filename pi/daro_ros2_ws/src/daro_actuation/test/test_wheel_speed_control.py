@@ -73,6 +73,8 @@ GRABBY = {"tau": 0.3, "breakaway": 0.32, "coast": 20.0}
 UNLOADED = {}
 ON_FLOOR = {"gain": 32.0, "drag": 9.0, "breakaway": 0.40}
 VERY_STIFF = {"gain": 32.0, "drag": 14.0, "breakaway": 0.42}
+# Would not start at 50% power, like the car on carpet on 2026-12-31.
+CARPET = {"gain": 32.0, "drag": 18.0, "breakaway": 0.55}
 
 
 class Rig:
@@ -240,6 +242,14 @@ def test_very_stiff_wheel_still_settles(v):
     speeds = average_speeds(rig.run(10.0, v))
     assert rig.control.fault is None
     assert speeds[0] == pytest.approx(v / 0.045, rel=0.12)
+
+
+@pytest.mark.parametrize("v", [0.3, -0.3])
+def test_gets_moving_on_carpet(v):
+    rig = Rig(CARPET, CARPET)
+    speeds = average_speeds(rig.run(5.0, v))
+    assert speeds == pytest.approx(
+        twist_to_wheel_speeds(v, 0.0, rig.cfg), rel=0.1)
 
 
 def test_drives_straight_with_unequal_wheels():

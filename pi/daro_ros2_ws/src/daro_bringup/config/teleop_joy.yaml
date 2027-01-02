@@ -48,12 +48,12 @@
     #   output = input * scale
 
     scale_linear:
-      x: 0.3     # m/s at full stick; motor polarity is handled in twist_to_drv.yaml
+      x: 0.6     # m/s at full stick; motor polarity is handled in twist_to_drv.yaml
       y: 0.0
       z: 0.0
 
     scale_angular:
-      yaw: 1.0   # rad/s at full stick; motor polarity is handled in twist_to_drv.yaml
+      yaw: 1.5   # rad/s at full stick; motor polarity is handled in twist_to_drv.yaml
       pitch: 0.0
       roll: 0.0
 

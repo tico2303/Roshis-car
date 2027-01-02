@@ -17,11 +17,12 @@ twist_to_drv:
     wheel_separation_m: 0.2413
 
     # Limits
-    max_wheel_rad_s: 10.0      # 0.45 m/s at the wheel
+    max_wheel_rad_s: 18.0      # 0.81 m/s at the wheel
     min_wheel_rad_s: 0.3       # slower requests are treated as stop
     accel_rad_s2: 10.0
     decel_rad_s2: 40.0
-    max_duty: 0.5              # power cap, 0..1
+    # Power cap, as a share of the battery voltage. 0.5 could not move the car on carpet.
+    max_duty: 1.0
     max_brake_duty: 0.15       # reverse power to slow a wheel that is too fast; 0 = coast
     duty_slew_per_s: 3.0
 
@@ -38,7 +39,7 @@ twist_to_drv:
     # Starting a stopped wheel (needed between 25% and 30% off the ground).
     # Push briefly, wait for the encoders, then push longer and harder if needed.
     start_duty: 0.34
-    start_ramp_per_s: 0.4
+    start_ramp_per_s: 0.8      # reaches full power in about 0.8 s
     start_pulse_s: 0.10        # first push; longer = more overshoot at low speed
     start_wait_s: 0.16
 

@@ -2,9 +2,9 @@
 # nav2_params.yaml — DARO Nav2 Navigation Parameters
 # =============================================================================
 # Tuned for DARO: small differential-drive indoor robot
-#   Wheel radius:     0.09 m  (per wheel_odom.yaml)
+#   Wheel radius:     0.045 m (per wheel_odom.yaml)
 #   Track width:      0.24 m  (per wheel_odom.yaml)
-#   Robot footprint:  ~0.24 m × 0.08 m (from daro.sdf)
+#   Robot footprint:  0.23 m long × 0.25 m wide, measured from the wheel axle (base_link)
 #   Max speed:        ~0.3 m/s linear,  ~1.0 rad/s angular
 #   LiDAR:            SLLIDAR, 360°, 0.15–12 m, on /scan
 # =============================================================================
@@ -163,8 +163,10 @@ controller_server:
       transform_tolerance: 0.2
 
       # DWB Critics — scored trajectory components
-      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
-      BaseObstacle.scale: 0.02
+      # ObstacleFootprint checks the whole outline. BaseObstacle only checks base_link,
+      # which is near the back of the car, so it would miss the front.
+      critics: ["RotateToGoal", "Oscillation", "ObstacleFootprint", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
+      ObstacleFootprint.scale: 0.02
       PathAlign.scale: 32.0
       PathAlign.forward_point_distance: 0.1
       GoalAlign.scale: 24.0
@@ -190,7 +192,9 @@ local_costmap:
       width: 3                  # metres
       height: 3
       resolution: 0.05          # metres/cell (matches SLAM map resolution)
-      footprint: "[[0.12, 0.12], [0.12, -0.12], [-0.12, -0.12], [-0.12, 0.12]]"
+      # Car outline in metres from base_link, the wheel axle: 18.5 cm ahead, 4.5 cm
+      # behind, 12.5 cm to each side. Nav2 adds 1 cm all round (footprint_padding).
+      footprint: "[[0.185, 0.125], [0.185, -0.125], [-0.045, -0.125], [-0.045, 0.125]]"
 
       plugins: ["obstacle_layer", "inflation_layer"]
 
@@ -212,7 +216,7 @@ local_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.25   # inflate past robot half-width + safety margin
+        inflation_radius: 0.30   # must be more than base_link to a front corner (0.24 m)
 
       always_send_full_costmap: true
 
@@ -227,7 +231,9 @@ global_costmap:
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_link
-      footprint: "[[0.12, 0.12], [0.12, -0.12], [-0.12, -0.12], [-0.12, 0.12]]"
+      # Car outline in metres from base_link, the wheel axle: 18.5 cm ahead, 4.5 cm
+      # behind, 12.5 cm to each side. Nav2 adds 1 cm all round (footprint_padding).
+      footprint: "[[0.185, 0.125], [0.185, -0.125], [-0.045, -0.125], [-0.045, 0.125]]"
       resolution: 0.05
 
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
@@ -254,7 +260,7 @@ global_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.25
+        inflation_radius: 0.30
 
       always_send_full_costmap: true
 
@@ -334,7 +340,7 @@ smoother_server:
       do_refinement: true
 
 # -----------------------------------------------------------------------------
-# Velocity Smoother — smooths /cmd_vel output to avoid jerky motion
+# Velocity Smoother — limits how fast Nav2's speed changes (/cmd_vel_nav_raw -> /cmd_vel_nav)
 # -----------------------------------------------------------------------------
 velocity_smoother:
   ros__parameters:
@@ -349,7 +355,7 @@ velocity_smoother:
     odom_topic: "odom"
     odom_duration: 0.1
     deadband_velocity: [0.0, 0.0, 0.0]
-    velocity_timeout: 1.0
+    velocity_timeout: 0.5   # s without a new speed before slowing to a stop
 
 # -----------------------------------------------------------------------------
 # Lifecycle Manager — starts/stops all Nav2 nodes in the correct order

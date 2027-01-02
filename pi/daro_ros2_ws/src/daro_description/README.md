@@ -8,8 +8,9 @@ geometry and the coordinate frames used by ROS2.
 ## The URDF: `urdf/daro_min.urdf`
 
 This is the **single source of truth** for Daro's physical shape and sensor
-positions. Changing a measurement here is all that is needed — no other files
-need to be updated.
+positions. Two other files repeat some of these numbers: the Gazebo model
+`urdf/daro.sdf`, and the `footprint` in `daro_nav/config/nav2_params.yaml`.
+`daro_sim/test/test_model_matches_urdf.py` fails if they disagree.
 
 ### Coordinate frame convention
 
@@ -17,8 +18,12 @@ need to be updated.
 X = forward (toward front of robot)
 Y = left
 Z = up
-base_link origin = geometric centre of the chassis footprint, at floor level
+base_link origin = midway between the drive wheels, at floor level
 ```
+
+DARO turns around its wheel axle, and wheel odometry and Nav2 both assume that
+`base_link` is the turning point. Keep it on the axle. It used to be the middle of
+the chassis, which put the position about 15 cm out after a half turn.
 
 ### What's in the URDF
 
@@ -38,10 +43,12 @@ base_link origin = geometric centre of the chassis footprint, at floor level
 | Chassis width (Y) | 7.75" | 0.1969 m |
 | Wheel diameter | 9 cm | radius = 0.045 m |
 | Wheel separation | 9.5" centre-to-centre | 0.2413 m |
-| Wheel axle X (from chassis centre) | 7.25" from front on 8.75" car → 2.875" behind centre | -0.0730 m |
+| Wheel axle X | the origin | 0 m |
+| Chassis middle X | axle is 7.25" from the front of the 8.75" chassis → 2.875" ahead of the axle | +0.0730 m |
+| Widest part of the car | measured | 0.25 m |
 | Caster diameter | 1" | radius = 0.0127 m |
-| Caster X | front centre of chassis | +0.1112 m |
-| LiDAR X | 7.25" from front (same as wheel axle) | -0.0730 m |
+| Caster X | front centre of chassis | +0.1842 m |
+| LiDAR X | 7.25" from front (above the axle) | 0 m |
 | LiDAR Z | 1.6" above base | 0.0406 m |
 | LiDAR yaw | Mounted facing backwards | 3.14159 rad (180°) |
 

@@ -2,19 +2,23 @@
 <robot name="daro_min">
 
   <!--
-    Coordinate frame: base_link at geometric centre of chassis footprint, at floor level.
+    Coordinate frame: base_link midway between the drive wheels, at floor level.
     X = forward (toward front of robot), Y = left, Z = up.
+    DARO turns around this point. Wheel odometry and Nav2 both rely on that, so
+    base_link must stay on the wheel axle.
 
     Measured dimensions:
       Chassis:  8.75" (L) x 7.75" (W)  →  0.2223 m x 0.1969 m
+                axle is 7.25" from the front, 2.875" behind the chassis middle
+                →  chassis middle at x = +0.0730 m
       Wheels:   9 cm diameter (0.045 m radius)
                 9.5" (0.2413 m) apart centre-to-centre  →  y = ±0.1207 m
-                7.25" from front on 8.75" car  →  x = -(8.75/2 - (8.75-7.25))" = -2.875" = -0.0730 m
+                on the axle  →  x = 0
                 Extend ~1" beyond frame on each side
       Caster:   1" diameter (0.0127 m radius), passive
-                front-centre of chassis  →  x = +0.1112 m, y = 0
+                front-centre of chassis, 7.25" ahead of the axle  →  x = +0.1842 m, y = 0
                 3/4" gap under base, sits ~same height as drive wheels
-      LiDAR:    7.25" from front  →  x = -0.0730 m (above wheel axle line)
+      LiDAR:    7.25" from front, above the axle  →  x = 0
                 centred laterally  →  y = 0
                 1.6" above base   →  z = 0.0406 m
   -->
@@ -22,8 +26,8 @@
   <!-- ── Chassis ──────────────────────────────────────────────────── -->
   <link name="base_link">
     <visual>
-      <!-- origin at chassis centre, half-height up (assuming ~1" tall chassis) -->
-      <origin xyz="0 0 0.0127" rpy="0 0 0"/>
+      <!-- chassis middle, ahead of the axle; half-height up (assuming ~1" tall chassis) -->
+      <origin xyz="0.0730 0 0.0127" rpy="0 0 0"/>
       <geometry>
         <!-- x=length 8.75", y=width 7.75", z=height 1" (assumed) -->
         <box size="0.2223 0.1969 0.0254"/>
@@ -33,7 +37,7 @@
       </material>
     </visual>
     <collision>
-      <origin xyz="0 0 0.0127" rpy="0 0 0"/>
+      <origin xyz="0.0730 0 0.0127" rpy="0 0 0"/>
       <geometry>
         <box size="0.2223 0.1969 0.0254"/>
       </geometry>
@@ -62,8 +66,8 @@
   <joint name="left_wheel_joint" type="continuous">
     <parent link="base_link"/>
     <child link="left_wheel"/>
-    <!-- x: -0.0730 m behind centre; y: +0.1207 m left; z: wheel radius (sits on ground) -->
-    <origin xyz="-0.0730 0.1207 0.045" rpy="0 0 0"/>
+    <!-- x: 0 (on the axle); y: +0.1207 m left; z: wheel radius (sits on ground) -->
+    <origin xyz="0 0.1207 0.045" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
   </joint>
 
@@ -89,8 +93,8 @@
   <joint name="right_wheel_joint" type="continuous">
     <parent link="base_link"/>
     <child link="right_wheel"/>
-    <!-- x: -0.0730 m behind centre; y: -0.1207 m right; z: wheel radius -->
-    <origin xyz="-0.0730 -0.1207 0.045" rpy="0 0 0"/>
+    <!-- x: 0 (on the axle); y: -0.1207 m right; z: wheel radius -->
+    <origin xyz="0 -0.1207 0.045" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
   </joint>
 
@@ -117,8 +121,8 @@
   <joint name="caster_joint" type="fixed">
     <parent link="base_link"/>
     <child link="caster_wheel"/>
-    <!-- x: +0.1112 m (front of chassis); y: 0 (centred); z: 0.0127 m (radius, on ground) -->
-    <origin xyz="0.1112 0 0.0127" rpy="0 0 0"/>
+    <!-- x: +0.1842 m (front of chassis); y: 0 (centred); z: 0.0127 m (radius, on ground) -->
+    <origin xyz="0.1842 0 0.0127" rpy="0 0 0"/>
   </joint>
 
   <!-- ── LiDAR frame ──────────────────────────────────────────────── -->
@@ -127,11 +131,11 @@
   <joint name="laser_joint" type="fixed">
     <parent link="base_link"/>
     <child link="laser"/>
-    <!-- x: -0.0730 m (7.25" from front = same as wheel axle line)
+    <!-- x:  0.0    (7.25" from front = above the wheel axle)
          y:  0.0    (centred)
          z:  0.0406 m (1.6" above base)
          yaw: 180 deg, the LiDAR is mounted facing backwards (confirmed on the car) -->
-    <origin xyz="-0.0730 0 0.0406" rpy="0 0 3.14159265"/>
+    <origin xyz="0 0 0.0406" rpy="0 0 3.14159265"/>
   </joint>
 
 </robot>

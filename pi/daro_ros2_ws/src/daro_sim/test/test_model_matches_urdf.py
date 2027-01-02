@@ -8,6 +8,7 @@ import yaml
 SRC = Path(__file__).resolve().parents[2]
 URDF = ET.parse(SRC / "daro_description/urdf/daro_min.urdf").getroot()
 SDF = ET.parse(SRC / "daro_description/urdf/daro.sdf").getroot().find("model")
+MEASURED_WIDTH = 0.25  # m, widest part of the real car, measured January 2027
 
 
 def urdf_origin(joint):
@@ -57,3 +58,32 @@ def test_drive_and_odometry_settings():
             (config / f"{name}.yaml").read_text())[node]["ros__parameters"]
         assert params["wheel_radius_m"] == pytest.approx(z)
         assert params["wheel_separation_m"] == pytest.approx(2 * y, abs=2e-4)
+
+
+def test_car_turns_around_base_link():
+    """Wheel odometry and Nav2 both assume base_link is midway between the wheels."""
+    left, right = urdf_origin("left_wheel_joint"), urdf_origin("right_wheel_joint")
+    assert (left[0], right[0]) == (0, 0)
+    assert left[1] == -right[1]
+
+
+def test_chassis_is_in_the_same_place():
+    for part in ("visual", "collision"):
+        urdf = URDF.find(f"link[@name='base_link']/{part}/origin").get("xyz").split()
+        sdf = SDF.find(f"link[@name='base_link']/{part}/pose").text.split()
+        assert [float(v) for v in sdf[:2]] == pytest.approx([float(v) for v in urdf[:2]])
+
+
+@pytest.mark.parametrize("costmap", ["local_costmap", "global_costmap"])
+def test_nav2_outline_covers_the_car(costmap):
+    """The outline Nav2 keeps clear of obstacles must reach every edge of the car."""
+    params = yaml.safe_load((SRC / "daro_nav/config/nav2_params.yaml").read_text())
+    outline = yaml.safe_load(params[costmap][costmap]["ros__parameters"]["footprint"])
+    xs, ys = [p[0] for p in outline], [p[1] for p in outline]
+    body = URDF.find("link[@name='base_link']/collision")
+    middle = float(body.find("origin").get("xyz").split()[0])
+    length = float(body.find("geometry/box").get("size").split()[0])
+    wheel = float(URDF.find("link[@name='left_wheel']/collision/geometry/cylinder").get("radius"))
+    assert max(xs) >= middle + length / 2
+    assert min(xs) <= min(middle - length / 2, urdf_origin("left_wheel_joint")[0] - wheel)
+    assert max(ys) - min(ys) >= MEASURED_WIDTH

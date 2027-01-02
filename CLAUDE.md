@@ -11,6 +11,10 @@ DARO (Roshi's Car) is a multi-platform robotics project with three layers:
 
 The ESP32 communicates with the Pi over serial using a newline-delimited JSON (NDJSON) protocol. The Pi runs ROS2 nodes that bridge serial messages to ROS topics.
 
+## How to Work: Teach as You Build
+
+This repo has two equal goals: build DARO, and teach the owner the engineering, design and development of systems like it. Implement things openly, as if showing an apprentice: explain what, how and why at each step while you work, and let them see simulations and tests run. **Before implementing anything, read "How to Work: Teach as You Build" in `AGENTS.md` and follow it.**
+
 ## Build & Run Commands
 
 ### ESP32 (PlatformIO)
@@ -41,6 +45,9 @@ ros2 launch daro_slam slam.launch.py
 # Simulation — Gazebo, no physical hardware needed
 ros2 launch daro_sim sim.launch.py
 ros2 launch daro_sim sim.launch.py rviz:=true
+# Nav2 in simulation, on a saved map (the Mac simulator image includes Nav2)
+ros2 launch daro_sim sim.launch.py slam:=false
+ros2 launch daro_nav nav2_stack.launch.py map:=/path/to/map.yaml use_sim_time:=true
 
 # Autonomous navigation with a saved map
 ros2 launch daro_nav nav.launch.py map:=/home/pi/maps/my_map.yaml
@@ -75,7 +82,7 @@ ros2 topic list
 ### Data Flow
 
 ```
-Xbox Controller -> Pi (ROS2 joy) -> twist_to_drv_node -> ndjson_bridge -> Serial -> ESP32
+Xbox Controller -> Pi (ROS2 joy) -> drive_mode_node (controller or Nav2) -> twist_to_drv_node -> ndjson_bridge -> Serial -> ESP32
 ESP32 sensors -> Serial -> ndjson_bridge -> ROS2 topics -> Pi nodes
 ESP32 encoders -> enc_json_node -> wheel_odom_node -> EKF -> SLAM Toolbox -> /map
 ```
@@ -100,7 +107,7 @@ Tests are standalone programs in `src/test/` selected via PlatformIO build envir
 
 #### Core / Hardware
 - `daro_ndjson_bridge` - Bridges ESP32 serial to ROS2 topics. Publishes to `/esp32/rx_json/<type>`, subscribes to `/esp32/tx_json`. Kills any stale process holding the port on launch. Reopens the port by itself when only garbage arrives: the ESP32 board's CP2102 USB chip often comes up at the wrong speed (about 300000 instead of 115200) when the port is opened.
-- `daro_actuation` - `twist_to_drv_node`: converts Twist messages to `drv2` drive commands
+- `daro_actuation` - `drive_mode_node`: the only publisher of `/cmd_vel`; passes on either the controller (`/cmd_vel_joy`) or Nav2 (`/cmd_vel_nav`). Starts in manual; Menu hands over to Nav2, moving a stick or pressing B takes control back. `twist_to_drv_node`: converts Twist messages to `drv2` drive commands
 - `daro_inputs` - `joy_buttons_node`: maps game controller buttons to actions
 - `daro_sensors` - Sensor bridge nodes: `enc_json_node` (encoders → JointState), `imu_json_node` (IMU → sensor_msgs/Imu), `tof_to_range_node` (ToF → Range), `wheel_odom_node` (JointState → nav_msgs/Odometry)
 - `daro_bringup` - Top-level launch files and YAML config in `config/`. `defaults.py` is the single source for `ESP_PORT` and `BAUD`.
@@ -144,5 +151,5 @@ Legacy (pre-ROS2) control layer with direct serial communication. Key modules:
 - **ROS2 domain**: `ROS_DOMAIN_ID=27` with static peer discovery to `192.168.7.74` (Pi IP)
 - **Drive values**: Differential drive, left/right normalized to -1.0..1.0
 - **Motor drivers**: L9110 (old drivetrain, commented out in main.cpp), DRV8871 (current — `motor.h` with encoder feedback)
-- **Robot model**: Edit `daro_description/urdf/daro_min.urdf` for any physical changes. If wheel geometry changes, also update `daro_bringup/config/wheel_odom.yaml`. See `daro_description/README.md`.
+- **Robot model**: Edit `daro_description/urdf/daro_min.urdf` for any physical changes. `base_link` must stay on the wheel axle: odometry and Nav2 assume the car turns around it. `urdf/daro.sdf` and the `footprint` in `daro_nav/config/nav2_params.yaml` must match; `daro_sim/test/test_model_matches_urdf.py` checks this. If wheel geometry changes, also update `daro_bringup/config/wheel_odom.yaml`. See `daro_description/README.md`.
 - **Encoder signs**: `left_sign`/`right_sign` in `daro_bringup/config/daro.yaml` correct for reversed motor/encoder wiring without code changes

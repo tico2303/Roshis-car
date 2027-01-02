@@ -10,6 +10,49 @@ DARO (Roshi's Car) is a multi-platform robotics project with three layers:
 
 The ESP32 communicates with the Pi over serial using a newline-delimited JSON (NDJSON) protocol. The Pi runs ROS2 nodes that bridge serial messages to ROS topics.
 
+## How to Work: Teach as You Build
+
+This repo has two equal goals:
+1. **Build DARO**, a working autonomous robot.
+2. **Teach the owner** the engineering, design and development of systems like it.
+
+Every piece of work should serve both. A feature that works but that the owner can't explain is half done, and so is a good explanation of something that doesn't work. Treat them as an apprentice at your side: show what you are doing, how, and why, while you do it.
+
+Cover all three skills:
+- **Engineering:** the physics, math, measurements and failure cases behind a choice, and how you know it works.
+- **Design:** the requirements, the options and trade-offs, and where the boundaries between parts go.
+- **Development:** how the code is organized, tested, debugged and brought safely from simulation to the car.
+
+**Before writing code**
+- Say what problem is being solved and what the robot does today because of it.
+- Show where the change sits in the system: sense → estimate → decide → act, what feeds it, and what depends on it. Use a small diagram when data flow changes.
+- Give the approach, the main alternative, and why you didn't choose it. When a design choice is a real judgment call, lay out the trade-offs and let the owner decide.
+
+**While building**
+- Work in small steps. Explain each one as it happens, not only in a summary at the end.
+- Name the concept or principle used (e.g. feedback control, command arbitration, fail-safe) and explain it intuitively, using this feature as the example.
+- Point to the file and the few lines that matter, and say what they do.
+- For a bug, walk through the symptom, the suspects, the evidence that ruled each in or out, and the cause. Include wrong turns.
+
+**When testing**
+- Let them see it. Before a test, say what it checks and what result you expect. Afterwards, show the real output and what it means, including failures.
+- For behavior that moves the robot, run the simulation where they can watch it (Gazebo and RViz in the browser, see `mac/`). Tell them when to look and what to look for. If it can't be shown live, share a plot, screenshot or recording.
+- Say what the test does not prove. Passing in simulation is not the same as working on the car.
+- Showing a test never replaces asking before the real car moves.
+
+**Teach the commands**
+- The owner wants to run these systems without help. When you start, check, test or stop something, show the basic command, say what it does, and what a healthy result looks like.
+- Stick to the few commands that make up the everyday workflow. Leave out complex one-liners and your own diagnostic scripts unless asked.
+- When it is safe, let them run it themselves. Say first whether a command can move the real car.
+- Keep `COMMANDS.md` current: if a workflow changes, update its section, and say what you actually tested.
+
+**When finished**
+- Recap what changed, how it fits into the whole system, and the one idea worth remembering.
+- Suggest something they can try or change themselves to see the concept in action.
+- Update `LEARNING.md` if the change alters how something works, and add notable bugs to its worked examples.
+
+Keep explanations short and in plain language, and define new terms the first time. Explain the decisions, not every command.
+
 ## Build & Run Commands
 
 ### ESP32 (PlatformIO)

@@ -24,6 +24,7 @@ def generate_launch_description():
     esp32_bridge_launch = os.path.join(launch_dir, "esp32_bridge.launch.py")
 
     twist_to_drv_yaml = os.path.join(cfg_dir, "twist_to_drv.yaml")
+    drive_mode_yaml = os.path.join(cfg_dir, "drive_mode.yaml")
     wheel_odom_yaml = os.path.join(cfg_dir, "wheel_odom.yaml")
 
     joy_buttons_params_yaml = os.path.join(cfg_dir, "joy_buttons_params.yaml")
@@ -58,6 +59,7 @@ def generate_launch_description():
         name="teleop_twist_joy",
         output="screen",
         parameters=[teleop_joy_yaml],
+        remappings=[("cmd_vel", "/cmd_vel_joy")],
         arguments=["--ros-args", "--log-level", log_level],
     )
 
@@ -68,6 +70,16 @@ def generate_launch_description():
         name="joy_buttons_node",
         output="screen",
         parameters=[joy_buttons_params_yaml],
+        arguments=["--ros-args", "--log-level", log_level],
+    )
+
+    # Passes on either the controller or Nav2; the only node that publishes /cmd_vel
+    drive_mode_node = Node(
+        package="daro_actuation",
+        executable="drive_mode",
+        name="drive_mode",
+        output="screen",
+        parameters=[drive_mode_yaml],
         arguments=["--ros-args", "--log-level", log_level],
     )
 
@@ -141,6 +153,7 @@ def generate_launch_description():
         joy_node,
         teleop_twist_joy,
         joy_buttons_node,
+        drive_mode_node,
         twist_to_drv_node,
         tof_to_range_node,
         imu_json_node,

@@ -10,7 +10,7 @@
 | `daro_sim` | Gazebo simulation — world, robot spawn, ROS2 bridge |
 | `daro_description` | Robot model — URDF, SDF |
 | `daro_sensors` | Sensor nodes — ToF, IMU, encoder → ROS messages |
-| `daro_actuation` | Drive output — Twist → ESP32 drive commands |
+| `daro_actuation` | Chooses who drives (controller or Nav2), then Twist → ESP32 drive commands |
 | `daro_inputs` | Controller input — Xbox buttons → ROS events |
 | `daro_ndjson_bridge` | Serial protocol — NDJSON bridge between ESP32 and ROS2 |
 
@@ -218,7 +218,7 @@ ESP32 (motor torque, encoders, 250 ms timeout), so the real `twist_to_drv`, `enc
 ```
 Xbox controller
   └── joy_node          → /joy
-  └── teleop_twist_joy  → /cmd_vel
+  └── teleop_twist_joy  → /cmd_vel_joy
   └── joy_buttons_node  → /daro/events/*
 
 ESP32 (via ndjson_bridge)
@@ -226,6 +226,9 @@ ESP32 (via ndjson_bridge)
   └── wheel_odom_node   → /wheel/odom
   └── imu_json_node     → /imu/data_raw
   └── tof_to_range_node → /tof/range
+
+/cmd_vel_joy (controller) or /cmd_vel_nav (Nav2) → drive_mode_node → /cmd_vel
+  Menu = let Nav2 drive; move a stick or press B = take control back
 
 /cmd_vel → twist_to_drv_node → /esp32/tx_json → ESP32 motors
 
@@ -236,7 +239,7 @@ LiDAR → sllidar_node → /scan
 /scan + TF → slam_toolbox → /map + TF: map→odom
          or → amcl        → TF: map→odom  (navigation mode)
 
-/map + /scan + TF → Nav2 → /cmd_vel  (autonomous navigation)
+/map + /scan + TF → Nav2 → velocity_smoother → /cmd_vel_nav  (autonomous navigation)
 ```
 
 ---

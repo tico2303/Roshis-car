@@ -53,6 +53,10 @@ def _make_nodes(context, *args, **kwargs):
         arguments=["--ros-args", "--log-level", log_level],
     )
 
+    # Nav2 never publishes /cmd_vel itself. Its speeds go through the smoother to
+    # /cmd_vel_nav, and the drive_mode node decides whether they reach the motors.
+    to_smoother = [("cmd_vel", "/cmd_vel_nav_raw")]
+
     map_server_node = Node(
         package="nav2_map_server",
         executable="map_server",
@@ -74,6 +78,7 @@ def _make_nodes(context, *args, **kwargs):
         executable="controller_server",
         name="controller_server",
         parameters=[params, {"use_sim_time": sim_time_bool}],
+        remappings=to_smoother,
         **common,
     )
 
@@ -98,6 +103,7 @@ def _make_nodes(context, *args, **kwargs):
         executable="behavior_server",
         name="behavior_server",
         parameters=[params, {"use_sim_time": sim_time_bool}],
+        remappings=to_smoother,
         **common,
     )
 
@@ -114,6 +120,7 @@ def _make_nodes(context, *args, **kwargs):
         executable="velocity_smoother",
         name="velocity_smoother",
         parameters=[params, {"use_sim_time": sim_time_bool}],
+        remappings=to_smoother + [("cmd_vel_smoothed", "/cmd_vel_nav")],
         **common,
     )
 

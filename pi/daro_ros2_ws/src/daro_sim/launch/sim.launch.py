@@ -6,12 +6,13 @@ What runs:
   - Gazebo with test_world.sdf (boxes, walls, pillar)
   - daro.sdf robot spawned at origin (physics and simulated LiDAR)
   - sim_esp32: stands in for the ESP32 (motors, encoders, command timeout)
-  - The real twist_to_drv, enc_json and wheel_odom nodes, with their normal settings
+  - The real drive_mode, twist_to_drv, enc_json and wheel_odom nodes, with their normal settings
   - slam_core: robot_state_publisher, base_link→laser TF, SLAM Toolbox
 
 Usage:
   ros2 launch daro_sim sim.launch.py
   ros2 launch daro_sim sim.launch.py rviz:=true
+  ros2 launch daro_sim sim.launch.py slam:=false   # then start nav2_stack.launch.py
 
 Drive with Xbox controller (same as real robot):
   Left stick Y = forward/back, Right stick X = turn
@@ -87,6 +88,7 @@ def generate_launch_description():
     )
 
     # ── 4. Drive chain: the same nodes and settings as the real robot ─────────
+    # /cmd_vel_joy or /cmd_vel_nav -> drive_mode
     # /cmd_vel -> twist_to_drv -> sim_esp32 -> Gazebo -> sim_esp32 -> enc_json
     #          -> wheel_odom -> /odom
     sim_time = {"use_sim_time": True}
@@ -94,6 +96,9 @@ def generate_launch_description():
     drive_chain = [
         Node(package="daro_sim", executable="sim_esp32", name="sim_esp32",
              output="screen", parameters=[sim_time]),
+        Node(package="daro_actuation", executable="drive_mode",
+             name="drive_mode", output="screen",
+             parameters=[os.path.join(cfg, "drive_mode.yaml"), sim_time]),
         Node(package="daro_actuation", executable="twist_to_drv",
              name="twist_to_drv", output="screen",
              parameters=[os.path.join(cfg, "twist_to_drv.yaml"), sim_time]),
@@ -117,6 +122,7 @@ def generate_launch_description():
         launch_arguments={
             "use_sim_time":    "true",
             "publish_odom_tf": "false",
+            "start_slam_toolbox": LaunchConfiguration("slam"),
             "log_level":       log_level,
         }.items(),
     )
@@ -137,6 +143,8 @@ def generate_launch_description():
         DeclareLaunchArgument("log_level", default_value="info"),
         DeclareLaunchArgument("rviz",      default_value="false",
                               description="Launch RViz2 locally"),
+        DeclareLaunchArgument("slam",      default_value="true",
+                              description="Build a map. Set false to run Nav2 on a saved map"),
 
         # Gazebo world first
         gazebo,

@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            "drive_mode = daro_actuation.drive_mode_node:main",
             "twist_to_drv = daro_actuation.twist_to_drv_node:main",
         ],
     },

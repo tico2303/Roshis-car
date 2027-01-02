@@ -30,7 +30,7 @@ websockify --web /usr/share/novnc 6080 localhost:5901 &
 (sleep 8; rviz2 -d /mac/sim.rviz --ros-args -p use_sim_time:=true) &
 (sleep 8; xterm -fa Monospace -fs 9 -T "Drive the simulated DARO - click here, then HOLD: i=forward  ,=back  j/l=turn  (release=stop)" \
    -e ros2 run teleop_twist_keyboard teleop_twist_keyboard \
-   --ros-args -p speed:=0.2 -p turn:=0.8) &
+   --ros-args -p speed:=0.2 -p turn:=0.8 -r cmd_vel:=/cmd_vel_joy) &
 
 # slam_core activates SLAM once on a timer; retry in case discovery was slow.
 (for _ in $(seq 20); do

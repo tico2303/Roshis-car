@@ -1,0 +1,16 @@
+drive_mode:
+  ros__parameters:
+    # Who drives: the controller (manual) or Nav2 (auto). Always starts in manual.
+    # Button numbers are listed in joy_buttons_params.yaml.
+    auto_button: 7             # Menu: hand over to Nav2
+    stop_button: 1             # B: stop and go back to manual
+
+    # Stick movement that takes control back, in m/s and rad/s.
+    # About 5% of full stick (see teleop_joy.yaml).
+    takeover_linear: 0.03
+    takeover_angular: 0.08
+
+    cmd_timeout_s: 0.3         # a drive command older than this means stop
+    # Auto ends if the buttons or sticks go quiet for this long. This needs
+    # require_enable_button: false in teleop_joy.yaml, so the sticks always report.
+    controller_timeout_s: 0.5

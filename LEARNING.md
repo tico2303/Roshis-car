@@ -595,7 +595,7 @@ Instant:    +6 → -4                  high current spike
 Ramped:     +6 → ramp down → 0 → ramp up → -4
 ```
 
-If a wheel is still rolling the old way when the new direction begins, the motor gets no power and coasts until it slows down.
+If a wheel is still rolling the old way when the new direction begins, it is braked with at most 15% reverse power until it has nearly stopped. That is gentle enough to avoid the spike. It used to just coast, which could go wrong: see example 9 in §16.
 
 ### Command Timeout (Watchdog)
 
@@ -708,13 +708,15 @@ DARO uses a **PI controller**, where `error = requested speed - measured speed`:
 
 **Why no D (derivative)?** Full PID adds a third term that reacts to how fast the error is changing. Encoder data arrives only 10 times a second, and differences between such readings are jumpy. A D term would mostly amplify that noise.
 
-**Integral windup** is the classic trap. If a wheel is stuck, the integral keeps growing, and when the wheel frees itself all that stored push is released at once. DARO caps the integral (`integral_limit`) and stops adding to it while power is already at its limit.
+**Integral windup** is the classic trap. If a wheel is stuck, the integral keeps growing, and when the wheel frees itself all that stored push is released at once. DARO caps the integral (`integral_limit`), and stops adding to it while power is at its limit or the wheel is still speeding up to the requested speed. Being behind is normal then.
 
 ### Step 4: Getting a Stopped Wheel Moving
 
 **Static friction** is higher than rolling friction. Think of pushing a heavy box: it takes a hard shove to start and much less to keep going. On the stand, DARO's wheels needed 25–30% power to start, yet about 7% held a slow 2.5 rad/s.
 
-So starting is its own mode. The controller gives a short push (0.10 s), waits for the encoders (0.16 s), and pushes longer if nothing moved. As soon as the wheel turns, it switches to normal control. Section 16 explains why it isn't just one steady push.
+So starting is its own mode. The controller gives a short push (0.10 s), waits for the encoders (0.16 s), and pushes a little harder (14% more power) if nothing moved.
+
+**It also remembers the floor.** Carpet takes more power than tile, both to start and to keep rolling. Whatever extra it took to break free is kept once the wheel turns, corrected while driving, and used for the next start. Changing your own settings from what you measure is called **adaptive control**. The memory is cleared after a fault or a restart. Section 16 has the stories behind both ideas (examples 1 and 10).
 
 ### Step 5: Know When to Give Up
 
@@ -724,7 +726,7 @@ Feedback control has a dangerous failure: **if the measurement is wrong, the con
 |-----------|--------------|
 | No encoder data for 0.35 s | Motors off until data returns |
 | Full allowed power for 1 s without turning | Motors off: stuck wheel or dead encoder |
-| Turning against the command for 1 s | Motors off: a motor or encoder sign is probably wrong |
+| Turning against the command for 1 s *without slowing down* | Motors off: a motor or encoder sign is probably wrong |
 | Any time | Power never exceeds `max_duty` (100% since 31 December 2026; 50% could not move the car on carpet) |
 
 After a stuck or wrong-way fault, both motors stay off until the command returns to zero. The driver has to let go first, so the robot can't lurch back to life by itself.
@@ -746,7 +748,7 @@ python3 -m pytest test/test_wheel_speed_control.py
 
 **Principle: separate the decision from the plumbing.** Logic that depends only on its inputs is easy to test, reuse and understand.
 
-**Status:** works on the stand, with the wheels off the ground. Slow starts still overshoot, and the settings have yet to be tuned on the floor. See `TODO.md`.
+**Status:** drives on carpet, but with jerky starts. Smoother starts work in simulation and haven't been tried on the car yet. See `TODO.md`.
 
 ---
 
@@ -1262,7 +1264,8 @@ These come from reading the code on 31 December 2026:
 | The velocity smoother's output wasn't connected | It ran, but had no effect | Connected, and tested with real Nav2 in simulation |
 | `base_link` was the middle of the chassis, but DARO turns around its wheel axle, 7.3 cm further back | Half a turn put the position 15 cm out in simulation | Fixed: `base_link` is now on the axle (§16, example 8); not yet tried on the car |
 | AMCL is still up to 23 cm out in simulation, even on a perfect map | Enough to clip a doorway | Tune AMCL. The simulator has no gyro, so its heading is worse than the real car's |
-| The car can freeze while Nav2 is driving | The motor safety check cuts power ("wheel turning the wrong way") and waits for a stop command, which Nav2 never sends. Seen in open floor, and the likely reason it "got stuck" on a box | Work out why the check trips, and how it should recover in auto |
+| The car could freeze while Nav2 was driving | One wheel dragged the other along, and the motor safety check cut the power | Fixed: a wheel that must reverse is now braked (§16, example 9); tested in simulation, not yet on the car |
+| Nav2 gets stuck beside a box in simulation | The motors work, but every move Nav2 considers would touch the box ("No valid trajectories") or it stops making progress | Cause not found yet. It happens with the old and the new motor code |
 | The safety outline was 24 cm wide and centred on the wrong point | Nav2 could think a gap fits when it doesn't | Fixed: measured outline (25 cm wide), and Nav2 now checks all of it, not just `base_link` |
 | A bumper press doesn't hold the car stopped | The next drive message, 20 ms later, overrides the stop | Latch the stop in the firmware |
 | Neither the ToF sensor nor the bumper feeds the costmaps | Nav2 only sees obstacles at the LiDAR's own height | Add them as obstacle sources |
@@ -1413,7 +1416,7 @@ Run only one at a time. Two copies would fight over the serial port and publish 
 |---------|-----------|-----|
 | "Not driving: no fresh encoder data" | No messages on `/wheel/joint_states` | Check `enc_json_node` and the serial link |
 | "Motors stopped: ... not turning at maximum power" | Stuck wheel, no motor power, or dead encoder | Free the wheel, then release the stick to reset |
-| "Motors stopped: ... turning the wrong way" | A motor or encoder sign is wrong | Check the signs in `twist_to_drv.yaml` and `daro.yaml` |
+| "Motors stopped: ... turning the wrong way" | A motor or encoder sign is wrong | Check the signs in `twist_to_drv.yaml` and `daro.yaml`. If they are right, something is pushing the wheel (example 9) |
 
 ### Nav2 Issues
 
@@ -1503,12 +1506,35 @@ Examples 1 and 2 are rebuilt from commits, code comments and test notes, so the 
 
 **Try it:** hold a ruler flat and spin it around one end, then around its middle. Watch how far the *middle* travels each time. That is the whole bug.
 
+#### 9. Told to spin, the car rolled straight on and froze
+- **Symptom:** in simulation, Nav2 stopped moving in open floor. The log said a wheel was "turning the wrong way (check motor and encoder signs)", but the signs were right.
+- **First theory:** a reversing wheel takes too long to coast to a stop, and the 1 s limit is too short.
+- **Evidence against it:** four plain reversals all passed, the slowest with 0.02 s to spare. Close, but not the cause.
+- **Evidence that found it:** a small "flight recorder" saved the seconds before the cutoff. Asked to spin right, the left wheel did +1.6 rad/s with 23% power, and the right wheel *also* did +1.6, with no power at all. It wasn't slowing down.
+- **Cause:** a **deadlock**. The controller waited for the right wheel to stop before reversing it, while the left wheel kept the car rolling and dragged the right one along. The safety check was right that something was wrong; only its explanation was wrong.
+- **Fix:** brake the wheel that has to reverse, and only count time when it isn't slowing down. Same start, same command: **0° turned → 276°**. On an open-floor Nav2 route, 3 of 5 goals → 5 of 5. With an encoder that really is reversed, the cutoff still works and comes slightly sooner.
+- **The tempting wrong fix:** a longer time limit. The error would have appeared less often, and the car would have rolled further in a direction nobody asked for.
+- **Lesson:** when a safety check fires, ask what it saw before you loosen it. And when two parts wait for each other, more patience never helps.
+
+**Try it:** set `max_brake_duty` to 0 in `twist_to_drv.yaml` and run `python3 -m pytest -q test/test_wheel_speed_control.py` in `daro_actuation`. Which tests fail, and can you say why? Then put it back to 0.15.
+
+#### 10. Jerky starts on carpet
+- **Symptom:** on carpet, DARO lurched when it set off. One slow-start test had also been failing since the power limit was raised.
+- **First guess:** the starting push is too strong.
+- **Evidence:** a trace of power and speed on simulated carpet. The push did free the wheel, at 69% power. Then power fell to 12-22%, which is enough with the wheels in the air but not on carpet, so the wheel stopped and the whole start began again: lurch, stop, lurch.
+- **Cause:** the controller threw away what it had just learned. Needing far more power than usual to start is a strong hint that it will need more to keep going.
+- **Fix:** smaller steps up, keep the extra power after breaking free, and remember it. In Gazebo with carpet-like friction, the stall went from 0.52 s to none, and a second start took 0.15 s instead of 0.68 s.
+- **What it cost:** the first start on carpet is a little slower to begin (0.68 s, was 0.39 s), and speed briefly goes 12-16% over the request (was 3%).
+- **Wrong turns:** steps of 10% made the "wheel is jammed" cutoff too slow. A cleverer way to stop the overshoot broke the fix from example 9. Existing tests caught both.
+- **Lesson:** look at what happens *after* the moment you suspect. And when a fix breaks a safety test, change the fix, not the test.
+
 ---
 
 ## 17. Glossary
 
 | Term | Definition |
 |------|------------|
+| **Adaptive control** | Control that adjusts its own settings from what it measures, such as learning how much power a floor needs. |
 | **AMCL** | Adaptive Monte Carlo Localization — finds the robot on a finished map by testing many guesses (particles) against the LiDAR. |
 | **Behavior tree** | A flowchart of actions and fallbacks that is re-checked constantly. Nav2 uses one to plan, follow, and recover when stuck. |
 | **Closed loop** | Control that measures its result and corrects itself. Open loop sends a command and hopes. |

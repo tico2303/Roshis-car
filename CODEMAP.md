@@ -43,6 +43,8 @@ All the Pi packages are in `pi/daro_ros2_ws/src/`. The ESP32 code is in `esp32/`
 | What are the speed, power and acceleration limits? | [twist_to_drv.yaml](pi/daro_ros2_ws/src/daro_bringup/config/twist_to_drv.yaml) | `max_wheel_rad_s`, `max_duty`, `accel_rad_s2` |
 | How does a speed become two wheel speeds? | [wheel_speed_control.py](pi/daro_ros2_ws/src/daro_actuation/daro_actuation/wheel_speed_control.py) | `twist_to_wheel_speeds` |
 | How does a wheel hold its speed, or start from rest? | [wheel_speed_control.py](pi/daro_ros2_ws/src/daro_actuation/daro_actuation/wheel_speed_control.py) | `WheelController`, `_feedforward`, `_begin_start` |
+| How does it remember that a floor needs more power? | [wheel_speed_control.py](pi/daro_ros2_ws/src/daro_actuation/daro_actuation/wheel_speed_control.py), step size in [twist_to_drv.yaml](pi/daro_ros2_ws/src/daro_bringup/config/twist_to_drv.yaml) | `_extra`, `start_step` |
+| How does a wheel change direction? | [wheel_speed_control.py](pi/daro_ros2_ws/src/daro_actuation/daro_actuation/wheel_speed_control.py) | `OPPOSED`, `max_brake_duty` |
 | How does power reach the motor? | [motor.cpp](esp32/lib/drive/motor.cpp) | `Motor::apply` |
 | Which ESP32 pin is what? | [robot_config.cpp](esp32/lib/core/robot_config.cpp) | `RIGHT_PINS`, `BUMPER_PIN` |
 

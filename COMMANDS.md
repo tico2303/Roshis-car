@@ -176,7 +176,7 @@ cd ~/Code/Roshis-car/pi/daro_ros2_ws/src/daro_actuation
 python3 -m pytest -q test/test_drive_mode.py test/test_wheel_speed_control.py
 ```
 
-On 1 January 2027 this gave 83 passed and **1 failed**: a slow-speed overshoot check, after the power limit was raised. Name the files as shown; plain `pytest` also picks up style checks that need ROS.
+On 1 January 2027 all 149 passed. Name the files as shown; plain `pytest` also picks up style checks that need ROS.
 
 **Then try it in the simulator.** It rebuilds when it starts, so `docker compose restart sim` picks up your change.
 

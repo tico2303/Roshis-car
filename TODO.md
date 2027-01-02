@@ -1,34 +1,17 @@
 # To do
 
-## Fine-tune slow wheel starts
+## Check the smoother wheel starts on the car
 
-The car drives fine as it is. This makes slow moves smoother. Code:
+Starts were reworked in simulation on 2027-01-01: smaller steps up, and the power a floor
+needs is remembered (`LEARNING.md`, section 16, example 10). Code:
 `pi/daro_ros2_ws/src/daro_actuation/daro_actuation/wheel_speed_control.py`,
 settings: `pi/daro_ros2_ws/src/daro_bringup/config/twist_to_drv.yaml`.
 
-Stand test on 2026-12-31, wheels off the ground. Highest speed as a share of the
-request, left / right wheel:
-
-| Move | Steady push (first version) | Short pushes (current) |
-|---|---|---|
-| Forward 0.1 m/s | 186% / 251%, right stalled | **210%** / 122% |
-| Forward 0.3 m/s | 108% / 113% | 125% / 126% |
-| Back 0.3 m/s | 113% / 111% | 132% / 130% |
-| Turn left 1 rad/s | 203% / 199% | 138% / 126% |
-| Turn right 1 rad/s | 201% / 172% | 131% / 123% |
-
-- [ ] **Left wheel jumps at 0.1 m/s, then nearly stops.** It had just begun to turn
-      when the second starting push arrived. Idea: in the starting block, only begin
-      another push if the measured speed is still below about 0.1 rad/s.
-- [ ] **Slow moves run 10-30% fast for 1-2 s.** The power guess is too high at low
-      speed: about 7% power holds 2.5 rad/s and 24% holds 6.9 rad/s, but the settings
-      give 12% and 25%. Try `ff_static: 0.02`, `ff_per_rad_s: 0.033`, `kp: 0.045`,
-      `ki: 0.08`, and don't build up `_integral` while the target is still ramping up.
-
-Tried together against simulated motors only: a little less overshoot and mostly faster
-settling. Very stiff wheels still stalled about as often as now. Not tried on the car.
-The simulated motor did not reproduce the left wheel's second-push jump, so check that
-one on the stand.
-
-Tune on the floor before spending long on this: the wheels will need more power there,
-and overshoot should be smaller.
+- [ ] **Stand:** forward 0.1 and 0.3 m/s, and a turn each way. Before the change, the
+      highest speed was 122-210% of the request at 0.1 m/s and about 125% at 0.3 m/s.
+- [ ] **Carpet:** start, stop, start again. The second start should be quicker, with no lurch.
+- [ ] **If it still jumps:** the power guess is high at low speed. About 7% power holds
+      2.5 rad/s and 24% holds 6.9 rad/s, but the settings give 12% and 25%. Try
+      `ff_static: 0.02`, `ff_per_rad_s: 0.033`.
+- [ ] **Later:** have the ESP32 report wheel speed more than 10 times a second. The
+      controller would notice movement sooner, and every start would improve.

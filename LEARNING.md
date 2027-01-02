@@ -4,6 +4,7 @@
 > Written to teach, not just document — every concept is explained from first principles.
 >
 > **Want to run things yourself?** [COMMANDS.md](COMMANDS.md) has the basic commands for each system.
+> **Looking for the code?** [CODEMAP.md](CODEMAP.md) shows which file holds which rule.
 >
 > Last checked against the code: 1 January 2027. Where this guide and the code disagree, trust the code.
 

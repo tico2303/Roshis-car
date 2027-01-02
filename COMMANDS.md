@@ -1,6 +1,6 @@
 # Running DARO Yourself
 
-The few commands that cover most of the work. [LEARNING.md](LEARNING.md) explains the ideas; this page is for doing.
+The few commands that cover most of the work. [LEARNING.md](LEARNING.md) explains the ideas, and [CODEMAP.md](CODEMAP.md) shows where the code is. This page is for doing.
 
 *Checked 1 January 2027. Each section says what was actually tested.*
 

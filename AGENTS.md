@@ -46,6 +46,18 @@ Cover all three skills:
 - When it is safe, let them run it themselves. Say first whether a command can move the real car.
 - Keep `COMMANDS.md` current: if a workflow changes, update its section, and say what you actually tested.
 
+**Show where it lives**
+- Whenever you explain, fix, change or add a behavior, name the file that holds it and the function or setting to look for. Link the file so the owner can open it.
+- Separate the rule (the code that decides), its numbers (usually a YAML file) and the test that proves it. For a change, give the old and new behavior or value. For example:
+
+  | Policy | Where | Before → after | Proven by |
+  |---|---|---|---|
+  | Who may drive | `drive_mode.py`, `DriveMode`; settings in `drive_mode.yaml` | Last message won → controller or Nav2, never both | `test_drive_mode.py` |
+
+- The owner needs to know where to look, not every detail. Point to the few places that matter.
+- If the same fact lives in several files, or a setting looks important but is unused, say so.
+- Keep `CODEMAP.md` current when a rule moves, is added or is removed.
+
 **When finished**
 - Recap what changed, how it fits into the whole system, and the one idea worth remembering.
 - Suggest something they can try or change themselves to see the concept in action.

@@ -81,12 +81,14 @@ class Motion:
 class View:
     """Publish everything RViz draws."""
 
+    SHOWN = (('LIDAR', 'scan'), ('WHEELS', 'odom'), ('IMU', 'imu'))
+
     def __init__(self, node):
         """Create publishers and the 20 Hz refresh."""
         self.node = node
         self.motion = Motion()
         self.lock = threading.Lock()
-        self.times = {k: deque(maxlen=40) for k in ('scan', 'odom', 'imu')}
+        self.times = {k: deque(maxlen=40) for _, k in self.SHOWN}
         self.scans = node.create_publisher(LaserScan, '/scan', 5)
         self.joints = node.create_publisher(JointState, '/joint_states', 5)
         self.markers = node.create_publisher(MarkerArray, '/live_status', 5)
@@ -108,14 +110,22 @@ class View:
         """Use one message from the car."""
         kind, now = d['type'], time.monotonic()
         if kind == 'scan':
-            msg = LaserScan(**{k: d[k] for k in SCAN_FIELDS})
-            msg.ranges = array('f', base64.b64decode(d['ranges']))
-            msg.header.frame_id, msg.header.stamp = 'laser', self.stamp()
-            self.scans.publish(msg)
+            self.scan(d)
         else:
-            with self.lock:
-                getattr(self.motion, {'odom': 'odom', 'imu': 'imu'}[kind])(d, now)
+            self.use(kind, d, now)
         self.times[kind].append(now)
+
+    def scan(self, d):
+        """Draw a LiDAR scan."""
+        msg = LaserScan(**{k: d[k] for k in SCAN_FIELDS})
+        msg.ranges = array('f', base64.b64decode(d['ranges']))
+        msg.header.frame_id, msg.header.stamp = 'laser', self.stamp()
+        self.scans.publish(msg)
+
+    def use(self, kind, d, now):
+        """Update the estimated movement."""
+        with self.lock:
+            getattr(self.motion, {'odom': 'odom', 'imu': 'imu'}[kind])(d, now)
 
     def pose(self):
         """Publish where the car is estimated to be."""
@@ -131,17 +141,19 @@ class View:
     def status(self):
         """Publish the front arrow and labels, and clear old scans."""
         stamp = self.stamp()
-        scan, odom, imu = (self.rate(k) for k in ('scan', 'odom', 'imu'))
-        if not scan:  # old data must never look live
+        rates = {name: self.rate(kind) for name, kind in self.SHOWN}
+        if not rates['LIDAR']:  # old data must never look live
             empty = LaserScan()
             empty.header.frame_id, empty.header.stamp = 'laser', stamp
             self.scans.publish(empty)
         with self.lock:
             ready, x, y = self.motion.up is not None, self.motion.x, self.motion.y
-        lines = (('LIDAR', f'LIVE {scan:.0f}/s' if scan else 'NO DATA', scan),
-                 ('WHEELS', f'LIVE {odom:.0f}/s' if odom else 'NO DATA', odom),
-                 ('IMU', 'NO DATA' if not imu else f'LIVE {imu:.0f}/s' if ready
-                  else 'KEEP THE CAR STILL', imu and ready))
+        lines = []
+        for name, rate in rates.items():
+            wait = name == 'IMU' and not ready
+            text = f'LIVE {rate:.0f}/s' if rate else 'NO DATA'
+            lines.append((name, 'KEEP THE CAR STILL' if rate and wait else text,
+                          rate and not wait))
         markers = [self.label(i, f'{name}: {text}', x - 0.5 - 0.17 * i, y, ok)
                    for i, (name, text, ok) in enumerate(lines)]
         arrow = Marker(type=Marker.ARROW, action=Marker.ADD, id=10)
@@ -167,11 +179,11 @@ class View:
         return m
 
 
-def main():
+def main(view_class=View):
     """Read the stream until it ends."""
     rclpy.init()
     node = rclpy.create_node('live_lidar_view')
-    view = View(node)
+    view = view_class(node)
     threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
     for line in sys.stdin:
         try:

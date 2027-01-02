@@ -23,7 +23,7 @@ twist_to_drv:
     decel_rad_s2: 40.0
     # Power cap, as a share of the battery voltage. 0.5 could not move the car on carpet.
     max_duty: 1.0
-    max_brake_duty: 0.15       # reverse power to slow a wheel that is too fast; 0 = coast
+    max_brake_duty: 0.15       # reverse power to slow or reverse a wheel; 0 = coast
     duty_slew_per_s: 3.0
 
     # Power guess for a given speed: ff_static + ff_per_rad_s * speed.
@@ -46,4 +46,4 @@ twist_to_drv:
     # Safety stops
     feedback_timeout_s: 0.35   # no encoder data
     stall_timeout_s: 1.0       # at max_duty without turning
-    opposed_timeout_s: 1.0     # turning against the command
+    opposed_timeout_s: 1.0     # turning against the command without slowing down

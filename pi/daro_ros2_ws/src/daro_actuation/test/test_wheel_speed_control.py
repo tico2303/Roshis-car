@@ -267,15 +267,29 @@ def test_stops_and_never_exceeds_power_cap():
     assert log[-1][1] == [0.0, 0.0]
 
 
-def test_reversal_coasts_instead_of_fighting_the_motion():
-    rig = Rig()
-    rig.run(3.0, 0.3)
-    log = rig.run(4.0, -0.3)
+@pytest.mark.parametrize("load", [UNLOADED, ON_FLOOR], ids=["stand", "floor"])
+@pytest.mark.parametrize("v", [0.3, 0.6, -0.6])
+def test_reversal_brakes_gently_and_is_not_a_fault(load, v):
+    rig = Rig(load, load)
+    rig.run(3.0, v)
+    log = rig.run(5.0, -v)
     for _, speeds, duties in log:
         for speed, duty in zip(speeds, duties):
-            assert not (speed > 2.0 and duty < 0.0)
+            if abs(speed) > 2.0 and speed * duty < 0.0:
+                assert abs(duty) <= rig.cfg.max_brake_duty + 1e-9
     assert rig.control.fault is None
-    assert average_speeds(log, 1.0)[0] == pytest.approx(-6.67, rel=0.15)
+    assert average_speeds(log, 1.0)[0] == pytest.approx(-v / 0.045, rel=0.15)
+
+
+def test_wheel_dragged_by_the_other_one_still_reverses():
+    """Nav2 asks for a spin while rolling: the left wheel keeps the car moving,
+    which drags the unpowered right wheel along at 1.7 rad/s forever."""
+    rig = Rig()
+    rig.run(2.0, 0.2)
+    rig.motors[1].pull = 7.8
+    log = rig.run(4.0, 0.0, -1.0)
+    assert rig.control.fault is None
+    assert average_speeds(log, 1.0)[1] == pytest.approx(-2.68, rel=0.2)
 
 
 # ---------- safety ----------
@@ -311,10 +325,21 @@ def test_jammed_wheel_stops_both_until_released(wheel):
     assert rig.control.fault is None and rig.motors[wheel].speed > 5.0
 
 
-def test_reversed_encoder_cannot_run_away():
+def test_wheel_that_cannot_be_slowed_still_cuts_power():
     rig = Rig()
+    rig.run(2.0, 0.2)
+    rig.motors[1].pull = 40.0        # far more than the brake can hold
+    rig.run(3.0, 0.0, -1.0)
+    assert "wrong way" in rig.control.fault
+
+
+@pytest.mark.parametrize("motor", [Motor, StandMotor])
+@pytest.mark.parametrize("v", [0.3, -0.3, 0.6])
+def test_reversed_encoder_cannot_run_away(motor, v):
+    rig = Rig()
+    rig.motors = [motor(), motor()]
     rig.encoder_sign[0] = -1
-    log = rig.run(5.0, 0.3)
+    log = rig.run(5.0, v)
     assert "wrong way" in rig.control.fault
     assert log[-1][2] == (0.0, 0.0)
     assert max(abs(row[1][0]) for row in log) < 10.0

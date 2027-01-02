@@ -29,7 +29,7 @@ class ControlConfig:
     accel_rad_s2: float = 10.0
     decel_rad_s2: float = 40.0
     max_duty: float = 0.5
-    max_brake_duty: float = 0.15     # reverse power to slow a wheel that is too fast
+    max_brake_duty: float = 0.15     # reverse power to slow or reverse a wheel
     duty_slew_per_s: float = 3.0     # limits current spikes on the way up
 
     # Feedforward: duty = ff_static + ff_per_rad_s * speed
@@ -50,7 +50,7 @@ class ControlConfig:
     # Safety
     feedback_timeout_s: float = 0.35  # encoders report about every 0.1 s
     stall_timeout_s: float = 1.0      # at max duty without turning
-    opposed_timeout_s: float = 1.0    # turning against the command
+    opposed_timeout_s: float = 1.0    # turning against the command, not slowing
 
 
 def twist_to_wheel_speeds(
@@ -114,15 +114,17 @@ class WheelController:
     Speed controller for one wheel.
 
     A wheel turning faster than requested, such as the inner wheel being dragged
-    through a tight curve, is slowed with a little reverse power. Stopping and
-    reversing still coast down first.
+    through a tight curve, is slowed with a little reverse power. So is a wheel
+    that has to reverse: left to coast, it can be dragged along by the other
+    wheel and never stop. Stopping still coasts.
     """
 
     MOVING = 0.5     # rad/s in the commanded direction counts as started
     STOPPED = 0.2    # rad/s below this counts as not turning
     HOLD_STEP = 0.3  # extra starting power kept after each repeat stall
     PULSE_GROWTH = 2.0  # each starting push is this much longer
-    OPPOSED = 1.0    # rad/s against the command: coast instead of driving
+    OPPOSED = 1.0    # rad/s against the command: brake before driving
+    SLOWING = 0.5    # rad/s lost while braking that counts as progress
 
     def __init__(self, cfg: ControlConfig) -> None:
         self.cfg = cfg
@@ -139,6 +141,7 @@ class WheelController:
         self._hold = 0.0
         self._stalled_s = 0.0
         self._opposed_s = 0.0
+        self._opposed_best = math.inf
 
     def step(self, goal: float, measured: float, dt: float) -> Optional[str]:
         """Advance one tick and set self.duty. Returns a fault, or None."""
@@ -156,8 +159,14 @@ class WheelController:
         along = measured * direction      # measured speed in commanded direction
 
         if along < -self.OPPOSED:
+            # Only time without slowing down counts as a fault. The slowest speed
+            # so far is kept, so a reversed encoder cannot keep earning more time.
+            if -along < self._opposed_best - self.SLOWING:
+                self._opposed_best = -along
+                self._opposed_s = 0.0
             self._opposed_s += dt
-            self.duty = 0.0
+            braking = max(0.0, self.duty * direction) + c.duty_slew_per_s * dt
+            self.duty = direction * min(c.max_brake_duty, braking)
             self._begin_start()
             if self._opposed_s > c.opposed_timeout_s:
                 return "turning the wrong way (check motor and encoder signs)"
@@ -168,6 +177,7 @@ class WheelController:
             # stiff wheel that stalled again keeps part of the starting power.
             self._starting = False
             self._stalled_s = self._opposed_s = 0.0
+            self._opposed_best = math.inf
             # The target ramped up while the wheel was stuck. Restart the ramp
             # from the real speed, or the wheel lurches past the request.
             speed = min(speed, along)
@@ -229,6 +239,7 @@ class WheelController:
     def _rest(self) -> None:
         self.duty = self._integral = self._hold = 0.0
         self._start_s = self._stalled_s = self._opposed_s = 0.0
+        self._opposed_best = math.inf
         self._phase_s = 0.0
         self._pulse_s = self.cfg.start_pulse_s
         self._starting = True

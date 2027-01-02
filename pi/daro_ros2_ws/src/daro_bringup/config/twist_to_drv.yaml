@@ -34,13 +34,13 @@ twist_to_drv:
     # Encoder correction on top of that guess
     kp: 0.03
     ki: 0.05
-    integral_limit: 0.3
+    integral_limit: 0.4        # also the most extra power remembered for carpet
 
     # Starting a stopped wheel (needed between 25% and 30% off the ground).
-    # Push briefly, wait for the encoders, then push longer and harder if needed.
+    # Push briefly, wait for the encoders, then push a little harder if needed.
     start_duty: 0.34
-    start_ramp_per_s: 0.8      # reaches full power in about 0.8 s
-    start_pulse_s: 0.10        # first push; longer = more overshoot at low speed
+    start_step: 0.14           # each new push is this much stronger
+    start_pulse_s: 0.10        # longer = more overshoot at low speed
     start_wait_s: 0.16
 
     # Safety stops

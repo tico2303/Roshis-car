@@ -252,6 +252,49 @@ def test_gets_moving_on_carpet(v):
         twist_to_wheel_speeds(v, 0.0, rig.cfg), rel=0.1)
 
 
+FLOORS = {"stand": UNLOADED, "floor": ON_FLOOR, "stiff": VERY_STIFF, "carpet": CARPET}
+
+
+def start(rig, v, seconds=4.0):
+    """Drive off and return (speeds from the first movement on, seconds to move)."""
+    speeds = [abs(row[1][0]) for row in rig.run(seconds, v)]
+    first = next(k for k, s in enumerate(speeds) if s > 0.0)
+    return speeds[first:], first * 0.02
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("v", [0.1, 0.3, -0.3])
+@pytest.mark.parametrize("floor", FLOORS)
+def test_does_not_stall_again_after_breaking_free(floor, v, seed):
+    """On carpet, power fell to the wheels-up level and the car lurched twice."""
+    rig = Rig(FLOORS[floor], FLOORS[floor])
+    rig.random = Random(seed)
+    speeds, _ = start(rig, v)
+    assert min(speeds) > 0.0
+    assert max(speeds) < 1.6 * abs(v) / 0.045
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_second_start_uses_what_the_first_one_learned(floor):
+    rig = Rig(FLOORS[floor], FLOORS[floor])
+    start(rig, 0.3)
+    rig.run(1.0)
+    speeds, delay = start(rig, 0.3)
+    assert delay < 0.35
+    assert min(speeds) > 0.0
+
+
+def test_moving_from_carpet_to_a_smooth_floor():
+    """Too much remembered power must not launch the car."""
+    rig = Rig(CARPET, CARPET)
+    start(rig, 0.3)
+    rig.run(1.0)
+    rig.motors = [Motor(), Motor()]
+    speeds, _ = start(rig, 0.3, 6.0)
+    assert max(speeds) < 1.6 * 0.3 / 0.045
+    assert speeds[-1] == pytest.approx(0.3 / 0.045, rel=0.12)
+
+
 def test_drives_straight_with_unequal_wheels():
     rig = Rig(UNLOADED, ON_FLOOR)
     left, right = average_speeds(rig.run(6.0, 0.3))

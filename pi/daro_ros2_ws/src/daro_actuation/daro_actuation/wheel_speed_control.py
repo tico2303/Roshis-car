@@ -39,12 +39,12 @@ class ControlConfig:
     # Feedback on top of the feedforward
     kp: float = 0.03
     ki: float = 0.05
-    integral_limit: float = 0.3
+    integral_limit: float = 0.4
 
     # Getting a stopped wheel moving
     start_duty: float = 0.34
-    start_ramp_per_s: float = 0.4
-    start_pulse_s: float = 0.10      # first push; each retry is longer
+    start_step: float = 0.14         # each new push is this much stronger
+    start_pulse_s: float = 0.10      # length of a push
     start_wait_s: float = 0.16       # then wait for the encoders to report
 
     # Safety
@@ -117,12 +117,15 @@ class WheelController:
     through a tight curve, is slowed with a little reverse power. So is a wheel
     that has to reverse: left to coast, it can be dragged along by the other
     wheel and never stop. Stopping still coasts.
+
+    Carpet needs more power than a hard floor, both to start and to keep rolling.
+    The controller learns that extra power and remembers it for the next start.
     """
 
     MOVING = 0.5     # rad/s in the commanded direction counts as started
     STOPPED = 0.2    # rad/s below this counts as not turning
-    HOLD_STEP = 0.3  # extra starting power kept after each repeat stall
-    PULSE_GROWTH = 2.0  # each starting push is this much longer
+    CREEPING = 0.1   # rad/s: already moving, so do not push again
+    LEARN_S = 0.5    # how quickly the floor's extra power is learned
     OPPOSED = 1.0    # rad/s against the command: brake before driving
     SLOWING = 0.5    # rad/s lost while braking that counts as progress
 
@@ -134,11 +137,9 @@ class WheelController:
         self.target = 0.0        # ramped setpoint
         self.duty = 0.0
         self._integral = 0.0
-        self._start_s = 0.0
         self._phase_s = 0.0
-        self._pulse_s = self.cfg.start_pulse_s
         self._starting = True
-        self._hold = 0.0
+        self._extra = 0.0        # power this floor needs beyond the feedforward
         self._stalled_s = 0.0
         self._opposed_s = 0.0
         self._opposed_best = math.inf
@@ -173,8 +174,8 @@ class WheelController:
             return None
 
         if self._starting and along >= self.MOVING:
-            # Normally drop straight to the feedforward for a smooth start. A
-            # stiff wheel that stalled again keeps part of the starting power.
+            # Keep the extra power it took to break free. Dropping straight to the
+            # feedforward makes the wheel stall again on carpet.
             self._starting = False
             self._stalled_s = self._opposed_s = 0.0
             self._opposed_best = math.inf
@@ -182,27 +183,25 @@ class WheelController:
             # from the real speed, or the wheel lurches past the request.
             speed = min(speed, along)
             self.target = direction * speed
-            hold = self._hold * abs(self.duty)
-            self._integral = clamp(
-                hold - self._feedforward(speed), 0.0, c.integral_limit)
+            self._integral = min(self._extra, c.integral_limit)
         elif not self._starting and along < self.STOPPED:
-            self._hold = min(0.9, self._hold + self.HOLD_STEP)
+            self._extra = max(self._extra, self._integral)
             self._begin_start()
 
         if self._starting:
             # Push briefly, then wait to see whether the wheel moved: a steady
             # push would keep accelerating it until the next encoder report.
-            # Each push is longer than the last, and a wheel that has already
-            # stalled gets a steady one.
-            push = min(c.max_duty,
-                       c.start_duty + c.start_ramp_per_s * self._start_s)
-            if self._phase_s >= self._pulse_s + c.start_wait_s:
+            # If it did not move, push a little harder.
+            waited = self._phase_s >= c.start_pulse_s + c.start_wait_s
+            if waited and along < self.CREEPING:
                 self._phase_s = 0.0
-                self._pulse_s *= self.PULSE_GROWTH
-            pushing = self._hold > 0.0 or self._phase_s < self._pulse_s
+                self._extra = min(self._extra + c.start_step,
+                                  c.max_duty - c.start_duty)
+            push = c.start_duty + self._extra
+            pushing = self._phase_s < c.start_pulse_s
             self._phase_s += dt
-            wanted = push if pushing else min(push, self._feedforward(speed))
-            self._start_s += dt
+            wanted = push if pushing else min(
+                push, self._feedforward(speed) + self._extra)
             if push >= c.max_duty - 1e-6:
                 self._stalled_s += dt
                 if self._stalled_s > c.stall_timeout_s:
@@ -215,11 +214,16 @@ class WheelController:
             unclamped = base + self._integral
             pushing_out = (unclamped >= c.max_duty and error > 0) or (
                 unclamped <= -brake and error < 0)
-            if not pushing_out:
+            # While still speeding up, being behind is normal. Storing it up would
+            # only make the wheel overshoot.
+            if not pushing_out and (error < 0 or self.target == goal):
                 self._integral = clamp(self._integral + c.ki * error * dt,
                                        -c.integral_limit, c.integral_limit)
             wanted = clamp(
                 base + self._integral, -brake, c.max_duty)
+            if self.target == goal and abs(error) < 0.15 * speed:
+                self._extra += (max(0.0, self._integral) - self._extra) * (
+                    dt / self.LEARN_S)
 
         if not self._starting:
             wanted = min(wanted, self.duty * direction + c.duty_slew_per_s * dt)
@@ -232,16 +236,14 @@ class WheelController:
     def _begin_start(self) -> None:
         if not self._starting:
             self._starting = True
-            self._start_s = self._phase_s = 0.0
-            self._pulse_s = self.cfg.start_pulse_s
+            self._phase_s = 0.0
             self._integral = 0.0
 
     def _rest(self) -> None:
-        self.duty = self._integral = self._hold = 0.0
-        self._start_s = self._stalled_s = self._opposed_s = 0.0
+        self.duty = self._integral = 0.0
+        self._stalled_s = self._opposed_s = 0.0
         self._opposed_best = math.inf
         self._phase_s = 0.0
-        self._pulse_s = self.cfg.start_pulse_s
         self._starting = True
 
     def _ramp_target(self, goal: float, dt: float) -> None:
